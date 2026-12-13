@@ -235,7 +235,7 @@ _STATE_UNCHECKED = object()
 
 def install(project: Path, settings: Settings, *, dry_run: bool = False, force: bool = False,
             auto_model_roles: tuple[str, ...] = (), auto_effort_roles: tuple[str, ...] = (),
-            expected_state: Any = _STATE_UNCHECKED) -> list[str]:
+            expected_state: Any = _STATE_UNCHECKED, expected_files: dict[Path, bytes | None] | None = None) -> list[str]:
     """Apply a complete assignment; explicit Settings pin roles unless provenance is supplied."""
     project = project.resolve()
     _validate_settings(settings)
@@ -245,11 +245,12 @@ def install(project: Path, settings: Settings, *, dry_run: bool = False, force: 
         raise InstallationError("Automatic efforts require automatic model roles")
     with nullcontext() if dry_run else project_lock(project):
         return _install(project, settings, dry_run=dry_run, force=force, auto_model_roles=auto_model_roles,
-                        auto_effort_roles=auto_effort_roles, expected_state=expected_state)
+                        auto_effort_roles=auto_effort_roles, expected_state=expected_state, expected_files=expected_files)
 
 
 def _install(project: Path, settings: Settings, *, dry_run: bool, force: bool, auto_model_roles: tuple[str, ...],
-             auto_effort_roles: tuple[str, ...], expected_state: Any) -> list[str]:
+             auto_effort_roles: tuple[str, ...], expected_state: Any,
+             expected_files: dict[Path, bytes | None] | None) -> list[str]:
     project = project.resolve()
     if not project.is_dir():
         raise InstallationError(f"Project directory not found: {project}")
@@ -259,6 +260,8 @@ def _install(project: Path, settings: Settings, *, dry_run: bool, force: bool, a
     agent_paths = [project / ".codex" / "agents" / f"{name}.toml" for name in AGENT_NAMES]
     _assert_safe_paths(project, [config, agents_md, _state_path(project), *agent_paths])
     before = {p: read_bytes(p) for p in [config, agents_md, _state_path(project), *agent_paths]}
+    if expected_files is not None and before != expected_files:
+        raise InstallationError("Project files changed since preview. Review the changes again.")
     state = _read_state(project)
     if expected_state is not _STATE_UNCHECKED and state != expected_state:
         raise InstallationError("Project model assignment changed during selection; rerun init. Installation was not applied.")

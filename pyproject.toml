@@ -27,3 +27,6 @@ codex-triad-gui = "codex_triad.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+codex_triad = ["assets/icons.png", "assets/team.png"]

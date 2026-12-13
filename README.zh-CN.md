@@ -31,9 +31,13 @@ npx skills add ruanyueheng/codex-triad --agent codex
 python .agents/skills/codex-triad/scripts/triad.py gui --project .
 ```
 
-选择项目，写下任务，点击“自动协作 / 快速处理 / 多人协作 / 只做审查”。工作台显示项目模型，支持任务模板、指令预览和复制到当前对话；“开始任务”会打开交互式 Codex 窗口。Windows 源码用户也可以双击 `scripts/triad_gui.pyw`。图形界面需要 Python 的 Tk 支持，开始执行会使用正常的 Codex 模型额度。
+![Triad 任务工作台，示例项目选择了多人协作并关联两个文件](docs/workbench.jpg)
 
-在项目中打开 Codex，先配置三权：
+选好项目后，写下任务或套用模板，关联需要关注的文件。切换“自动协作 / 快速处理 / 多人协作 / 只做审查”，右侧会预览分工。按 `Ctrl+S` 在本机保存草稿，按 `Ctrl+P` 预览指令。你可以复制指令，或点“在 Codex 中启动”打开新会话。实际执行会使用 Codex 额度。
+
+在**项目设置**里可以检查本地配置，填写或选择三种角色的模型、推理强度和并发上限。先预览文件差异，确认后才会写入当前项目。未配置角色也能使用工作台。Windows 源码用户可双击 `scripts/triad_gui.pyw`。图形界面需要 Python 的 Tk 支持。[操作说明和示例环境](docs/GETTING_STARTED.md#graphical-task-workbench)
+
+也可以在项目的 Codex 对话里配置三种角色。
 
 ```text
 $codex-triad

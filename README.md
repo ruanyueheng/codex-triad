@@ -31,9 +31,13 @@ For a graphical task launcher:
 python .agents/skills/codex-triad/scripts/triad.py gui --project .
 ```
 
-Choose a project, enter a task, and select Auto, Quick, Team or Review. The workbench shows project models, offers task templates and a prompt preview, and can copy the task into your current chat or open an interactive Codex window. Windows source users can double-click `scripts/triad_gui.pyw`. The GUI needs Python with Tk support; executing a task uses your normal Codex allowance. See [graphical setup](docs/GETTING_STARTED.md#graphical-task-workbench).
+![Triad workbench showing a sample project in Team mode with two linked files](docs/workbench.jpg)
 
-Open Codex in your project and start with:
+Choose a project, write a task or fill out a template, then link the files to focus on. Switch between Auto, Quick, Team and Review to preview the division of work. Save a local draft with `Ctrl+S` or preview the prompt with `Ctrl+P`. Copy it to your clipboard or launch a new interactive Codex session. Execution uses your normal Codex allowance.
+
+**Project settings** checks local configuration and lets you choose models, reasoning efforts and a concurrency limit. Review the diff before confirming any changes to the selected project. You can also use the workbench without installing roles. Windows source users can double-click `scripts/triad_gui.pyw`. Python with Tk support is required for the GUI. See the [workbench guide and screenshot details](docs/GETTING_STARTED.md#graphical-task-workbench).
+
+You can also configure the roles from a Codex chat in your project.
 
 ```text
 $codex-triad

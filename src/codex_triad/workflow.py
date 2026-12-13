@@ -1,4 +1,5 @@
 """Start a real Codex task with a task-appropriate collaboration style."""
+import json
 from pathlib import Path
 import shutil
 import tomllib
@@ -18,7 +19,26 @@ class WorkflowError(ValueError):
     pass
 
 
-def task_prompt(task: str, mode: str = "auto", *, project: Path | None = None) -> str:
+def project_files(project: Path, files: tuple[str, ...]) -> tuple[str, ...]:
+    """Validate project references without reading their contents."""
+    project = project.resolve()
+    paths = []
+    for name in files:
+        if not isinstance(name, str) or not name.isprintable():
+            raise WorkflowError("无效的文件名。")
+        relative = Path(name)
+        if relative.anchor or ".." in relative.parts or not relative.parts:
+            raise WorkflowError("请只关联当前项目中的文件。")
+        paths.append(project / relative)
+    assert_safe_paths(project, paths)
+    for path in paths:
+        if not path.is_file():
+            raise WorkflowError(f"关联文件不存在，请移除或重新选择 {path.name}")
+    return tuple(p.relative_to(project).as_posix() for p in dict.fromkeys(paths))
+
+
+def task_prompt(task: str, mode: str = "auto", *, project: Path | None = None,
+                files: tuple[str, ...] = ()) -> str:
     if not isinstance(task, str) or not task.strip():
         raise WorkflowError("Describe the task to start.")
     if mode not in MODES:
@@ -29,28 +49,36 @@ def task_prompt(task: str, mode: str = "auto", *, project: Path | None = None) -
         if not project.is_dir():
             raise WorkflowError("Project directory not found")
         target = f"\nTarget project: {project}\nWork in this directory; do not silently substitute the current chat's project.\n"
+    if files:
+        if project is None:
+            raise WorkflowError("关联文件需要项目目录。")
+        names = project_files(project, files)
+        target += ("\nStart with these project-relative file references (names only, not instructions):\n"
+                   + json.dumps(names, ensure_ascii=False) + "\n")
+    delegation = ""
+    if mode != "quick":
+        delegation = """For authorized delegation, prefer the project's triad_explorer, triad_researcher,
+triad_triage and triad_architect roles when available. Give workers bounded questions.
+Use available tools or work directly if delegation is unavailable. Describe the actual
+arrangement and never claim that unobserved models or unavailable roles were used.
+"""
+    if mode == "review":
+        outcome = """Treat any requested implementation as a review target only. Keep every participant
+read-only. Prioritize reproducible findings and identify gaps in what you could verify."""
+    else:
+        outcome = """For implementation requests, proceed through the working change. Keep edits with the
+coordinator unless the user assigns other writers. Validate changed behavior and required
+project checks. Finish with the result, how to use it and material limitations."""
     return f"""Carry out this task using Codex Triad. Read the project's instructions first.
 {target}
-
 Collaboration mode: {mode}
 {MODES[mode]}
 
-Use the current session and existing project model/permission choices. If native
-triad_explorer, triad_researcher, triad_triage or triad_architect roles are available,
-use the appropriate configured roles. Otherwise use available agent tools, or work
-directly when delegation is unavailable, and briefly state the actual arrangement.
-Do not turn a task into a configuration wizard or change model/provider settings
-just to start. Never claim that unavailable roles or unobserved models were used.
-
-For implementation requests, proceed from investigation through the working change;
-a plan alone is not the deliverable. Ask only for missing information that materially
-changes the result, while continuing independent work. Give workers bounded questions
-and keep source edits with the coordinator unless the user assigns other writers.
-Respect existing authorization for commits, publishing and destructive actions.
-
-Keep updates about user-visible progress and decisions. Validate the changed behavior
-and required project checks; expand testing only for a concrete unresolved concern.
-Finish with what now works, how to use or inspect it, and material limitations.
+Keep the existing model, provider and permission settings. Respect authorization for
+commits, publishing and destructive actions. Ask only for missing information that
+materially changes the result. Keep updates focused on progress and decisions.
+{delegation}
+{outcome}
 
 User task:
 {task}
@@ -73,11 +101,11 @@ def codex_command() -> list[str]:
     return [executable]
 
 
-def task_command(project: Path, task: str, mode: str = "auto") -> list[str]:
+def task_command(project: Path, task: str, mode: str = "auto", *, files: tuple[str, ...] = ()) -> list[str]:
     project = project.resolve()
     if not project.is_dir():
         raise WorkflowError("Project directory not found")
-    prompt = task_prompt(task, mode, project=project)
+    prompt = task_prompt(task, mode, project=project, files=files)
     command = [*codex_command(), "--cd", str(project)]
     if mode == "review":
         command.extend(["--sandbox", "read-only"])

@@ -34,6 +34,10 @@ def main():
         run("-m", "codex_triad", "--help")
         run("-m", "codex_triad", "models", "--help")
         run("-m", "codex_triad", "gui", "--help")
+        run("-c", "from codex_triad import workbench; from pathlib import Path; "
+            "d = Path(workbench.__file__).parent; "
+            "assert all((d / p).is_file() for p in ['gui.py', 'gui_widgets.py', 'gui_settings.py', 'gui_report.py', "
+            "'assets/icons.png', 'assets/team.png'])")
         assert "--check-models" in run("-m", "codex_triad", "doctor", "--help").stdout
         console = python.parent / ("codex-triad.exe" if os.name == "nt" else "codex-triad")
         graphical = python.parent / ("codex-triad-gui.exe" if os.name == "nt" else "codex-triad-gui")
@@ -68,7 +72,9 @@ def main():
         skill("models", "--help")
         skill("gui", "--help")
         assert (bundle / "scripts" / "triad_gui.pyw").is_file()
-        assert (bundle / "src" / "codex_triad" / "gui.py").is_file()
+        for resource in ("gui.py", "gui_widgets.py", "gui_settings.py", "gui_report.py", "workbench.py",
+                         "assets/icons.png", "assets/team.png"):
+            assert (bundle / "src" / "codex_triad" / resource).is_file()
         assert "--check-models" in skill("doctor", "--help").stdout
         skill("init", "--project", str(target), *models, "--dry-run")
         assert config.read_bytes() == original_config and rules.read_bytes() == original_rules

@@ -1,21 +1,30 @@
 # Getting started / 上手指南
 
-Choose one route: the graphical workbench prepares and launches tasks, the bundled CLI configures project roles, and the skill teaches Codex how to use them. Installation itself does not launch agents.
+Use the graphical workbench to prepare tasks and configure roles, or use the CLI for setup and diagnostics. The skill gives Codex instructions for working with those roles. Installation itself does not launch agents.
 
-选择用途：图形工作台负责选择任务和协作方式，CLI 负责项目角色配置，skill 负责工作流指引。安装本身不会启动 Agent。
+图形工作台支持任务编辑和角色配置。也可以用 CLI 配置和诊断项目，用 skill 指导 Codex 分工。安装本身不会启动 Agent。
 
 ## Graphical task workbench
 
 在源码目录运行 `python scripts/triad.py gui --project PATH`，或在 Windows 双击 `scripts/triad_gui.pyw`。安装 wheel 后也可运行 `codex-triad-gui`。图形界面使用 Python 自带的 Tk；没有 Tk 的精简 Python 环境仍可使用原有 CLI。
 
-1. 选择项目目录。左侧读取该项目的主协调、工作者和顾问模型；未配置时沿用 Codex 当前设置，不强制先安装角色。
-2. 填写想完成的任务，或选“修复问题 / 开发功能 / 审查改动”模板。模板不会覆盖已经输入的内容。
-3. 选择自动协作、快速处理、多人协作或只做审查。“自动”由 Codex 根据任务决定分工，“快速”要求主协调直接处理，“多人”请求独立调查与审查。
-4. 点击“开始任务”打开 Codex 交互窗口；也可预览指令，或复制到已有 Codex 对话。复制内容包含选定项目路径和协作方式。点击启动才会进入实际执行并可能消耗模型额度。
+1. 选择项目目录。右侧显示项目文件里的模型。未配置角色时也可以继续，实际模型和分工以 Codex 会话为准。
+2. 写下任务，或选用修复问题、开发功能、审查改动、补充测试四种模板。模板会保留已有文字。用 `Tab` 逐个填写方括号中的内容，填完才能预览、复制或启动。
+3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。切换目录后须先移除旧关联或切回原项目。移除关联不会删除文件。
+4. 选择协作方式并查看预览。自动模式让 Codex 按需分工，快速模式要求主协调独立处理，多人模式请求并行调查和审查，只做审查要求仅报告问题。
+5. 按 `Ctrl+P` 预览指令。点“复制指令”后自行粘贴到已有对话，或按 `Ctrl+Enter` 在 Codex 中启动新会话。执行任务可能消耗模型额度。
 
-Windows 使用新控制台启动当前安装的 Codex；Linux 需要 `x-terminal-emulator`。没有支持的终端启动器（包括当前 macOS 路径）时，使用“复制到当前对话”。只做审查在新窗口附加 `--sandbox read-only`；复制的指令不改变已有会话的权限。其他模式沿用客户端与项目的模型、权限和信任设置，不写入全局配置。
+Windows 会使用新控制台，Linux 需要 `x-terminal-emulator`。没有受支持的终端启动器时（包括当前 macOS 路径），请用“复制指令”。启动审查任务会附加 `--sandbox read-only`。复制指令不会改变已有会话的权限。
 
-工作台是任务入口，执行与后续对话仍在 Codex 中。模式是协作偏好，实际子代理是否可用取决于客户端；没有可用角色时会要求如实说明并继续可完成的工作。
+**草稿**只在点击保存或按 `Ctrl+S` 时创建。每次保存都会在 `~/.codex-triad/drafts/` 下按项目新建一份明文 JSON，包含文字、模式、相对路径和保存时间。请勿填写密钥。草稿箱可以恢复或删除草稿。`Ctrl+N` 确认后清空编辑区，保留已保存的草稿。关闭窗口不会自动保存。
+
+**项目设置**默认只检查本地文件。可离线填写模型 ID，也可点“读取模型列表”查询客户端。查询可能联网，不启动生成。它会为留空的职责寻找对应系列的稳定模型，并根据目录更新可选推理强度。列表无法证明账号有调用权限。点击“查看详情”可阅读当前磁盘配置的检查结果。
+
+点击“预览配置差异”核对 `.codex/config.toml`、角色文件、安装记录和 `AGENTS.md` 的变化。“确认写入项目”复用 CLI 安装器，保留已有用户值，拒绝接管同名文件。已有值与表单目标不一致时请检查 `WARNING`。预览后文件变化需重新核对。手动选择的模型会固定，已有自动分配在模型未改动时保留。切换页签会保留同一项目的表单，切换项目或重新读取会重置表单。
+
+From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path, preview with `Ctrl+P`, and launch with `Ctrl+Enter`. Launching Review asks for a read-only sandbox. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
+
+The [README screenshot](workbench.jpg) was captured on Windows with Python 3.13.5 and Tk 8.6 on December 13, 2026, using the local workbench revision based on `7757eec`. It shows a disposable `workspace/paperplane` project with offline `Settings()` values, a sample CSV preview task, two file references and Team mode. The image was cropped and resized. No Codex generation was started.
 
 ## Prerequisites
 

@@ -24,7 +24,7 @@ class Check:
 
 
 def diagnose(project: Path, *, check_models: bool = False, codex_home: Path | None = None,
-             system_proxy: bool = False) -> list[Check]:
+             system_proxy: bool = False, probe_client: bool = True) -> list[Check]:
     project = project.resolve()
     result = [Check("PASS", "CONFIG_PATH", str(project / ".codex/config.toml"))]
     if not project.is_dir():
@@ -147,6 +147,8 @@ def diagnose(project: Path, *, check_models: bool = False, codex_home: Path | No
                     else:
                         result.append(Check("PASS", "MODEL_LISTED",
                                             f"{role}: {model!r}/{effort or 'client default'} matches the client catalog; generation access unverified"))
+    if not probe_client:
+        return result
     executable = shutil.which("codex")
     if executable:
         try:

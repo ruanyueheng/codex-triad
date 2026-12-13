@@ -2,9 +2,15 @@
 
 Status markers: `[x]` implemented, `[ ]` proposed (not promised).
 
-## Immediate priorities — 2026-10-26
+## Workbench direction — 2026-12-13
 
-The user-facing task workbench is now implemented: project selection, task templates, four collaboration modes, prompt preview/copy and interactive Codex launch. Runtime execution remains in the native Codex client.
+The workbench now supports task templates, project file references, manual drafts, role previews, offline configuration checks and a preview-before-apply model editor. Runtime execution remains in the native Codex client.
+
+1. [ ] **Review a change set.** Let users pick staged or unstaged files from a local Git status view. Show exactly which paths will be included, with no automatic upload of diffs.
+2. [ ] **Compare plans with results.** Let users open a local evidence report alongside the planned roles, with separate labels for observed threads, unavailable data and failures. Reuse the existing `report` verifier.
+3. [ ] **Reuse team workflows.** Let a user turn a draft into a reusable template with named fields and acceptance checks. Keep project paths and completed task text out of exports by default.
+
+## Compatibility and evaluation
 
 1. [x] Diagnose installed model/effort drift with opt-in `doctor --check-models`; keep catalog matching distinct from generation access.
 2. [x] Surface transport failures promptly and close CLI launchers gracefully; cover EOF, malformed streams, inherited pipes and bounded shutdown.

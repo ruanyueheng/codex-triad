@@ -30,6 +30,11 @@ def assert_safe_paths(project: Path, targets: list[Path], *, codex_home: Path | 
     # Managed worktrees below a home are valid; the home itself and its config owner are not.
     if any(home.resolve() in (project.resolve(), (project / ".codex").resolve()) for home in homes):
         raise InstallationError("Target overlaps a Codex home; choose a project directory instead")
+    assert_ordinary_files(project, targets)
+
+
+def assert_ordinary_files(project: Path, targets: list[Path]) -> None:
+    """Check descendants of a trusted directory, including every intermediate directory."""
     for target in targets:
         if not target.is_relative_to(project) or ".." in target.parts:
             raise InstallationError(f"Path escapes project: {target}")
