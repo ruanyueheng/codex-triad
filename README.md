@@ -33,7 +33,7 @@ python .agents/skills/codex-triad/scripts/triad.py gui --project .
 
 ![Triad workbench showing a sample project in Team mode with two linked files](docs/workbench.jpg)
 
-Choose a project, write a task or fill out a template, then link the files to focus on. Switch between Auto, Quick, Team and Review to preview the division of work. Save a local draft with `Ctrl+S` or preview the prompt with `Ctrl+P`. Copy it to your clipboard or launch a new interactive Codex session. Execution uses your normal Codex allowance.
+Choose a project, write a task or fill out a template, then link files or select specific Git changes to review. The Git picker separates staged changes from unstaged/untracked changes, rechecks the selection before use, and never uploads diffs by itself. A selected change set switches to a read-only review. Switch between Auto, Quick, Team and Review to preview the division of work. Save a local draft with `Ctrl+S` or preview the prompt with `Ctrl+P`. Copy it to your clipboard or launch a new interactive Codex session. Execution uses your normal Codex allowance.
 
 **Project settings** checks local configuration and lets you choose models, reasoning efforts and a concurrency limit. Review the diff before confirming any changes to the selected project. You can also use the workbench without installing roles. Windows source users can double-click `scripts/triad_gui.pyw`. Python with Tk support is required for the GUI. See the [workbench guide and screenshot details](docs/GETTING_STARTED.md#graphical-task-workbench).
 

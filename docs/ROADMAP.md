@@ -2,13 +2,14 @@
 
 Status markers: `[x]` implemented, `[ ]` proposed (not promised).
 
-## Workbench direction — 2026-12-13
+## Workbench direction — 2026-12-14
 
-The workbench now supports task templates, project file references, manual drafts, role previews, offline configuration checks and a preview-before-apply model editor. Runtime execution remains in the native Codex client.
+The workbench now supports task templates, explicit Git change scopes, project file references, manual drafts, role previews, offline configuration checks, independent task/evidence reporting and a preview-before-apply model editor. Runtime execution remains in the native Codex client.
 
-1. [ ] **Review a change set.** Let users pick staged or unstaged files from a local Git status view. Show exactly which paths will be included, with no automatic upload of diffs.
-2. [ ] **Compare plans with results.** Let users open a local evidence report alongside the planned roles, with separate labels for observed threads, unavailable data and failures. Reuse the existing `report` verifier.
-3. [ ] **Reuse team workflows.** Let a user turn a draft into a reusable template with named fields and acceptance checks. Keep project paths and completed task text out of exports by default.
+1. [x] **Review a change set.** Pick paths from local Git status, separate staged from working-tree/untracked changes, bind the exact status snapshot, and revalidate it before use. Renames, deletions and mixed staged/unstaged files are shown; diffs are not automatically uploaded.
+2. [x] **Separate task outcome from collaboration evidence.** The review panel now distinguishes a completed/failed/unknown root turn from verified, incomplete, unobserved or invalid role evidence. Strict `report` verification remains unchanged.
+3. [x] **Control local draft retention.** Remove one saved draft or all drafts for the current project after confirmation; stale Git selections are revalidated during restore.
+4. [ ] **Reuse team workflows.** Let a user turn a draft into a reusable template with named fields and acceptance checks. Keep project paths and completed task text out of exports by default.
 
 ## Compatibility and evaluation
 

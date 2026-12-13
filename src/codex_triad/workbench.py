@@ -11,7 +11,8 @@ import re
 import tomllib
 from uuid import uuid4
 
-from .evidence import verify_runtime
+from .evidence import inspect_runtime, verify_runtime
+from .git_status import GitChange, GIT_SCOPES, validate_selection
 from .installer import _previous_settings, _read_state, install
 from .storage import (MANAGED_PATHS, assert_ordinary_files, assert_safe_paths, atomic_write,
                       ensure_no_pending, read_bytes, read_text)
@@ -33,20 +34,32 @@ class Task:
     text: str
     mode: str = "auto"
     files: tuple[str, ...] = ()
+    git_scope: str | None = None
+    git_changes: tuple[GitChange, ...] = ()
 
     def validate(self):
         if not self.text.strip():
             raise WorkflowError("请先写下任务，或选择一个快捷模板。")
         if any(field in self.text for field in PLACEHOLDERS):
             raise WorkflowError("请填写模板中方括号标出的内容。")
+        if self.git_scope is None and self.git_changes:
+            raise WorkflowError("Git 改动缺少审查范围，请重新选择。")
+        if self.git_scope is not None and self.git_scope not in GIT_SCOPES:
+            raise WorkflowError("Git 审查范围无效，请重新选择。")
+        if self.git_scope is not None and self.mode != "review":
+            raise WorkflowError("Git 改动选择仅用于只读审查模式。")
+        if self.git_scope is not None and not self.git_changes:
+            raise WorkflowError("Git 改动列表为空，请重新选择。")
 
     def prompt(self, project: Path) -> str:
         self.validate()
-        return task_prompt(self.text.strip(), self.mode, project=project, files=self.files)
+        return task_prompt(self.text.strip(), self.mode, project=project, files=self.files,
+                           git_scope=self.git_scope, git_changes=self.git_changes)
 
     def command(self, project: Path) -> list[str]:
         self.validate()
-        return task_command(project, self.text.strip(), self.mode, files=self.files)
+        return task_command(project, self.text.strip(), self.mode, files=self.files,
+                            git_scope=self.git_scope, git_changes=self.git_changes)
 
 
 class Drafts:
@@ -88,17 +101,40 @@ class Drafts:
                         or not isinstance(data.get("mode"), str) or data["mode"] not in MODES
                         or not isinstance(data.get("files"), list) or not all(isinstance(f, str) for f in data["files"])):
                     raise ValueError
-                rows.append((data["saved"], path.name, Task(data["text"], data["mode"], tuple(data["files"]))))
-            except (OSError, ValueError, RecursionError):
+                scope = data.get("git_scope")
+                raw_changes = data.get("git_changes", [])
+                if not isinstance(raw_changes, list) or (scope is None and raw_changes):
+                    raise ValueError
+                changes = tuple(GitChange(**item) for item in raw_changes
+                                if isinstance(item, dict) and set(item) ==
+                                {"path", "index_status", "worktree_status", "old_path"})
+                if len(changes) != len(raw_changes) or (scope is not None and scope not in GIT_SCOPES):
+                    raise ValueError
+                rows.append((data["saved"], path.name,
+                             Task(data["text"], data["mode"], tuple(data["files"]), scope, changes)))
+            except (OSError, ValueError, TypeError, RecursionError):
                 rows.append(("", path.name, None))
         return sorted(rows, reverse=True)
 
     def remove(self, name):
         self._path(name).unlink(missing_ok=True)
 
+    def remove_all(self) -> int:
+        """Delete every recognized task draft for this project; leave unrelated files alone."""
+        assert_ordinary_files(self.home, [self.folder / ".probe"])
+        removed = 0
+        for path in self.folder.glob("*.json"):
+            if re.fullmatch(r"[0-9a-f]{32}\.json", path.name):
+                self._path(path.name).unlink(missing_ok=True)
+                removed += 1
+        return removed
+
     def restore(self, task: Task) -> Task:
         # Revalidate even if a previous session accepted the paths.
-        return Task(task.text, task.mode, project_files(self.project, task.files) if task.files else ())
+        files = project_files(self.project, task.files) if task.files else ()
+        if task.git_scope is not None:
+            validate_selection(self.project, task.git_scope, task.git_changes)
+        return Task(task.text, task.mode, files, task.git_scope, task.git_changes)
 
 
 @dataclass(frozen=True)
@@ -173,6 +209,16 @@ class Timeline:
     overlap: int
     wait: int
     baseline: str
+
+    @classmethod
+    def inspect(cls, path: Path, project: Path | None = None) -> dict:
+        settings = None
+        if project is not None:
+            project = project.resolve()
+            ensure_no_pending(project)
+            assert_safe_paths(project, [project / ".codex/triad-state.json"])
+            settings = _previous_settings(_read_state(project))
+        return inspect_runtime(path, settings or Settings())
 
     @classmethod
     def read(cls, path: Path, project: Path | None = None) -> Timeline:

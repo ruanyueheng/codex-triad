@@ -10,19 +10,19 @@ Use the graphical workbench to prepare tasks and configure roles, or use the CLI
 
 1. 选择项目目录。右侧显示项目文件里的模型。未配置角色时也可以继续，实际模型和分工以 Codex 会话为准。
 2. 写下任务，或选用修复问题、开发功能、审查改动、补充测试四种模板。模板会保留已有文字。用 `Tab` 逐个填写方括号中的内容，填完才能预览、复制或启动。
-3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。切换目录后须先移除旧关联或切回原项目。移除关联不会删除文件。
+3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。审查 Git 时点击“Git 改动”，选择全部、已暂存或未暂存/未跟踪范围，再勾选路径；状态中的 `M`（已修改）、`A`（新增）、`D`（删除）和 `R`（重命名）会保留。选择后自动进入只读审查，并在生成指令时重新校验所选状态。暂存审查只检查暂存 diff；未暂存审查对比工作区与索引；未跟踪文件需由 Codex 读取。Triad 只传递路径和范围，不会自动上传 diff。切换目录后须重新选择。无法安全核对的链接和共享文件会被拒绝。
 4. 选择协作方式并查看预览。自动模式让 Codex 按需分工，快速模式要求主协调独立处理，多人模式请求并行调查和审查，只做审查要求仅报告问题。
 5. 按 `Ctrl+P` 预览指令。点“复制指令”后自行粘贴到已有对话，或按 `Ctrl+Enter` 在 Codex 中启动新会话。执行任务可能消耗模型额度。
 
 Windows 会使用新控制台，Linux 需要 `x-terminal-emulator`。没有受支持的终端启动器时（包括当前 macOS 路径），请用“复制指令”。启动审查任务会附加 `--sandbox read-only`。复制指令不会改变已有会话的权限。
 
-**草稿**只在点击保存或按 `Ctrl+S` 时创建。每次保存都会在 `~/.codex-triad/drafts/` 下按项目新建一份明文 JSON，包含文字、模式、相对路径和保存时间。请勿填写密钥。草稿箱可以恢复或删除草稿。`Ctrl+N` 确认后清空编辑区，保留已保存的草稿。关闭窗口不会自动保存。
+**草稿**只在点击保存或按 `Ctrl+S` 时创建。每次保存都会在 `~/.codex-triad/drafts/` 下按项目新建一份明文 JSON，包含文字、模式、关联路径、所选 Git 状态和保存时间。请勿填写密钥。草稿箱可恢复或删除单份草稿，也可确认后删除当前项目的全部草稿。恢复 Git 审查草稿时会重新验证改动状态；过期时不会沿用旧范围。`Ctrl+N` 确认后清空编辑区，保留已保存的草稿。关闭窗口不会自动保存。
 
 **项目设置**默认只检查本地文件。可离线填写模型 ID，也可点“读取模型列表”查询客户端。查询可能联网，不启动生成。它会为留空的职责寻找对应系列的稳定模型，并根据目录更新可选推理强度。列表无法证明账号有调用权限。点击“查看详情”可阅读当前磁盘配置的检查结果。
 
 点击“预览配置差异”核对 `.codex/config.toml`、角色文件、安装记录和 `AGENTS.md` 的变化。“确认写入项目”复用 CLI 安装器，保留已有用户值，拒绝接管同名文件。已有值与表单目标不一致时请检查 `WARNING`。预览后文件变化需重新核对。手动选择的模型会固定，已有自动分配在模型未改动时保留。切换页签会保留同一项目的表单，切换项目或重新读取会重置表单。
 
-From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path, preview with `Ctrl+P`, and launch with `Ctrl+Enter`. Launching Review asks for a read-only sandbox. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
+From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path or choose specific Git paths in staged, working-tree/untracked, or combined scope. The picker reads local status metadata, not patch contents; preview and launch revalidate the selection. It does not upload diffs automatically. Selecting a change set switches to read-only Review. Preview with `Ctrl+P` and launch with `Ctrl+Enter`. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project; the draft manager can remove one draft or all drafts for the current project after confirmation. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
 
 The [README screenshot](workbench.jpg) was captured on Windows with Python 3.13.5 and Tk 8.6 on December 13, 2026, using the local workbench revision based on `7757eec`. It shows a disposable `workspace/paperplane` project with offline `Settings()` values, a sample CSV preview task, two file references and Team mode. The image was cropped and resized. No Codex generation was started.
 

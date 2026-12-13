@@ -12,7 +12,7 @@ class Client:
         self.process = subprocess.Popen([executable, "app-server", "--listen", "stdio://", "-c", "features.hooks=false",
             "-c", "features.apps=false", "-c", "features.plugins=false"],
             cwd=project, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
-            text=True, encoding="utf-8", bufsize=1)
+            text=True, encoding="utf-8", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.queue = queue.Queue()
         self.events = []
         self.counter = 0

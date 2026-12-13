@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Separate the observed root-turn outcome from collaboration evidence in the GUI, without weakening strict offline evidence verification.
+- Add a local Git change picker for staged, working-tree/untracked, and combined scopes. Bind path/status snapshots, show renames and deletions, revalidate before prompt creation, and keep review read-only without uploading diffs.
+- Add confirmed per-project bulk draft deletion and preserve validated Git selections in local drafts. Clarify that opening a Codex terminal is not evidence that its task completed.
 - Add a graphical task workbench (`gui`, `codex-triad-gui` and a Windows double-click entry point) with project/model overview, task templates, four collaboration modes, prompt preview/copy and interactive Codex launch. Preserve drafts when choosing templates, pass selected project context, and enforce a read-only sandbox for launched review tasks.
 - Add opt-in `doctor --check-models` to compare actual project model/effort settings with the client catalog, with structured warnings and isolated-home/proxy options. Default doctor stays static; catalog visibility never proves generation access.
 - Propagate malformed JSON, UTF-8 and pipe-reader failures immediately through the shared App Server client; retain terminal failures so later calls do not write to a known-disconnected server or wait for another timeout.

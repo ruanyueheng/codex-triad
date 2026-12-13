@@ -80,3 +80,90 @@ def verify_runtime(path: Path, settings: Settings = Settings()) -> dict:
                 "notice": "Validates supplied protocol records, not their authenticity or account-wide availability."}
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise EvidenceError(f"Runtime evidence rejected: {exc}") from exc
+
+
+_TASK_STATES = {
+    "completed": "COMPLETED",
+    "failed": "FAILED",
+    "interrupted": "INTERRUPTED",
+    "inprogress": "IN_PROGRESS",
+    "in_progress": "IN_PROGRESS",
+    "running": "IN_PROGRESS",
+}
+_INCOMPLETE_REASONS = (
+    "Three distinct role threads are required",
+    "Missing or invalid lifecycle",
+    "Worker execution did not overlap",
+    "Advisor started before workers completed",
+)
+
+
+def inspect_runtime(path: Path, settings: Settings | None = Settings()) -> dict:
+    """Report task outcome separately from whether its collaboration was verified.
+
+    This is a presentation helper: strict verification remains in ``verify_runtime``
+    and the CLI continues to reject any evidence that does not meet its full contract.
+    """
+    try:
+        bundle = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(bundle, dict) or type(bundle.get("schema_version")) is not int or bundle.get("schema_version") != 1:
+            raise ValueError("Expected evidence schema_version 1")
+        root = bundle["root"]
+        root_id = root["thread"]["id"]
+        if not isinstance(root_id, str) or not root_id:
+            raise ValueError("Root thread ID is missing")
+        notifications = bundle["notifications"]
+        if not isinstance(notifications, list):
+            raise ValueError("notifications must be an array")
+        endings = []
+        for event in notifications:
+            if not isinstance(event, dict) or event.get("method") != "turn/completed":
+                continue
+            params = event.get("params")
+            if not isinstance(params, dict) or params.get("threadId") != root_id:
+                continue
+            turn = params.get("turn")
+            if isinstance(turn, dict):
+                endings.append(turn)
+        if len(endings) != 1:
+            raise ValueError("Exactly one root turn completion is required")
+        status = endings[0].get("status")
+        if not isinstance(status, str):
+            raise ValueError("Root turn status is missing")
+        task_status = _TASK_STATES.get(status.lower(), "UNKNOWN")
+        if task_status != "COMPLETED":
+            return {"task_status": task_status, "collaboration_status": "NOT_CHECKED",
+                    "detail": f"主回合状态为 {status}；未将其解释为协作验证结果。", "verification": None}
+        if settings is None:
+            return {"task_status": task_status, "collaboration_status": "NOT_CHECKED",
+                    "detail": "主回合已完成，但项目模型分配不可用，无法核对角色与模型。",
+                    "verification": None}
+        try:
+            result = verify_runtime(path, settings)
+        except EvidenceError as exc:
+            message = str(exc)
+            reason = next((part for part in _INCOMPLETE_REASONS if part in message), None)
+            if reason == _INCOMPLETE_REASONS[0]:
+                children_info = bundle.get("children")
+                children = children_info.get("data", []) if isinstance(children_info, dict) else []
+                if not isinstance(children, list):
+                    children = []
+                roles = {child.get("agentRole") for child in children
+                         if isinstance(child, dict) and child.get("agentRole") in
+                         ("triad_explorer", "triad_researcher", "triad_architect")}
+                collaboration = "NOT_OBSERVED" if not roles else "INCOMPLETE"
+            else:
+                collaboration = "INCOMPLETE" if reason else "INVALID"
+            detail = {
+                "NOT_OBSERVED": "主回合已完成，但记录没有已观察到的 Triad 角色线程；可能未委派，也可能没有采集到子线程事件。",
+                "INCOMPLETE": "主回合已完成，但角色数量、生命周期或预期执行顺序记录不完整。",
+                "INVALID": "主回合已完成，但记录与项目模型分配或证据格式不匹配。",
+            }[collaboration]
+            return {"task_status": task_status, "collaboration_status": collaboration,
+                    "detail": detail, "verification": None, "reason": message}
+        return {"task_status": task_status, "collaboration_status": "PASS",
+                "detail": "三种角色线程和时序均通过离线核验。", "verification": result}
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        return {"task_status": "UNKNOWN", "collaboration_status": "INVALID",
+                "detail": "无法从所选文件确认主回合状态或验证协作记录。",
+                "reason": f"Runtime evidence rejected: {exc}", "verification": None}

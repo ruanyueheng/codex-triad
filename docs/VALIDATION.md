@@ -2,6 +2,13 @@
 
 This is an alpha preview. A passing static check, a successful model call, native role metadata and a provider-side identity proof are different kinds of evidence.
 
+## Workbench review scope and evidence states — 2026-12-14
+
+- Windows / Python 3.14.6: 164 unit and GUI tests passed. New coverage exercises porcelain status columns, staged/unstaged/untracked selection, spaces and Unicode paths, rename/deletion entries, stale-status rejection, exact read-only prompt scope, draft round-tripping and bulk deletion, and separate root-turn/collaboration states.
+- Tk interaction tests verified selecting changes, switching to read-only mode, blocking a stale selection, clearing the Git scope and switching the bound project. The picker reads status metadata only; it does not collect patch contents.
+- Python 3.13.3 built the wheel, source archive and standalone skill in an isolated staging directory. Clean wheel installation and the offline standalone skill lifecycle passed with the new Git module.
+- No live Codex task or generation request was started. GitHub Actions was not run from this local change set.
+
 ## Graphical task workbench — 2026-10-26
 
 The native Tk window was opened on Windows and its layout and mode switching inspected. Focused interaction checks cover empty tasks, preservation of an existing draft, copying the selected project and mode, read-only review launch arguments, duplicate-launch prevention and restoring the start button after session exit. The installed npm Codex launcher successfully resolved through Node without a shell. All 128 unit/integration tests passed locally; wheel and standalone skill lifecycle checks passed, including the graphical entry point and bundled GUI files. No model-generation task was started by this UI check, and native Linux/macOS graphical launch was not exercised.

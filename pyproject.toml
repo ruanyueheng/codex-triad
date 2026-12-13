@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-triad"
-version = "0.2.0a5"
+version = "0.2.0a6"
 description = "Safe project-local three-tier Codex subagent configuration and diagnostics"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,4 +29,4 @@ codex-triad-gui = "codex_triad.gui:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-codex_triad = ["assets/icons.png", "assets/team.png"]
+codex_triad = ["assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png"]

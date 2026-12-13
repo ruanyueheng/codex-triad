@@ -59,7 +59,9 @@ include src/codex_triad/__init__.py
 include src/codex_triad/__main__.py
 include src/codex_triad/appserver.py
 include src/codex_triad/assets/icons.png
+include src/codex_triad/assets/icons-dark.png
 include src/codex_triad/assets/team.png
+include src/codex_triad/assets/team-dark.png
 include src/codex_triad/benchmark.py
 include src/codex_triad/checker.py
 include src/codex_triad/cli.py
@@ -67,10 +69,14 @@ include src/codex_triad/evidence.py
 include src/codex_triad/gui.py
 include src/codex_triad/gui_report.py
 include src/codex_triad/gui_settings.py
+include src/codex_triad/gui_templates.py
+include src/codex_triad/gui_theme.py
+include src/codex_triad/git_status.py
 include src/codex_triad/gui_widgets.py
 include src/codex_triad/installer.py
 include src/codex_triad/models.py
 include src/codex_triad/storage.py
+include src/codex_triad/task_templates.py
 include src/codex_triad/templates.py
 include src/codex_triad/workbench.py
 include src/codex_triad/workflow.py
@@ -82,6 +88,7 @@ include tests/test_cli.py
 include tests/test_collector.py
 include tests/test_evidence.py
 include tests/test_gui.py
+include tests/test_git_status.py
 include tests/test_installer.py
 include tests/test_models.py
 include tests/test_release.py
@@ -89,4 +96,6 @@ include tests/test_storage.py
 include tests/test_workbench.py
 include tests/test_workflow.py
 include tools/build_release.py
+include tools/build_windows.py
 include tools/check_wheel.py
+include tools/triad.ico

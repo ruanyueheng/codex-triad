@@ -8,6 +8,10 @@ import venv
 import zipfile
 from pathlib import Path
 
+GUI_RESOURCES = ("gui.py", "gui_widgets.py", "gui_theme.py", "gui_settings.py", "gui_report.py",
+                 "gui_templates.py", "task_templates.py", "git_status.py", "workbench.py",
+                 "assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png")
+
 
 def main():
     root = Path(__file__).resolve().parents[1]
@@ -34,10 +38,13 @@ def main():
         run("-m", "codex_triad", "--help")
         run("-m", "codex_triad", "models", "--help")
         run("-m", "codex_triad", "gui", "--help")
-        run("-c", "from codex_triad import workbench; from pathlib import Path; "
-            "d = Path(workbench.__file__).parent; "
-            "assert all((d / p).is_file() for p in ['gui.py', 'gui_widgets.py', 'gui_settings.py', 'gui_report.py', "
-            "'assets/icons.png', 'assets/team.png'])")
+        inspect_gui = ("from codex_triad import workbench, task_templates\n"
+                       "from pathlib import Path\n"
+                       "d = Path(workbench.__file__).parent\n"
+                       f"assert all((d / p).is_file() for p in {GUI_RESOURCES!r})\n"
+                       "try:\n    import tkinter\nexcept ImportError:\n    pass\n"
+                       "else:\n    from codex_triad.gui import TaskWindow\n")
+        run("-c", inspect_gui)
         assert "--check-models" in run("-m", "codex_triad", "doctor", "--help").stdout
         console = python.parent / ("codex-triad.exe" if os.name == "nt" else "codex-triad")
         graphical = python.parent / ("codex-triad-gui.exe" if os.name == "nt" else "codex-triad-gui")
@@ -72,9 +79,7 @@ def main():
         skill("models", "--help")
         skill("gui", "--help")
         assert (bundle / "scripts" / "triad_gui.pyw").is_file()
-        for resource in ("gui.py", "gui_widgets.py", "gui_settings.py", "gui_report.py", "workbench.py",
-                         "assets/icons.png", "assets/team.png"):
-            assert (bundle / "src" / "codex_triad" / resource).is_file()
+        run("-I", "-S", "-c", "import sys\nsys.path.insert(0, sys.argv[1])\n" + inspect_gui, str(bundle / "src"))
         assert "--check-models" in skill("doctor", "--help").stdout
         skill("init", "--project", str(target), *models, "--dry-run")
         assert config.read_bytes() == original_config and rules.read_bytes() == original_rules

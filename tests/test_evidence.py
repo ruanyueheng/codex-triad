@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from codex_triad.evidence import EvidenceError, verify_runtime
+from codex_triad.evidence import EvidenceError, inspect_runtime, verify_runtime
 from codex_triad.templates import Settings
 
 
@@ -33,6 +33,59 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["roles"]["triad_architect"]["model"], "gpt-6-astra")
         self.assertEqual(result["backend_identity"], "UNKNOWN")
+
+    def test_inspection_separates_completed_task_from_missing_collaboration_events(self):
+        b = copy.deepcopy(self.bundle)
+        b["children"]["data"] = []
+        b["notifications"] = [b["notifications"][-1]]
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        result = inspect_runtime(self.path)
+        self.assertEqual(result["task_status"], "COMPLETED")
+        self.assertEqual(result["collaboration_status"], "NOT_OBSERVED")
+        self.assertIsNone(result["verification"])
+        self.assertIn("可能未委派", result["detail"])
+        with self.assertRaises(EvidenceError):
+            verify_runtime(self.path)
+
+    def test_inspection_keeps_root_outcome_when_collaboration_payload_is_malformed(self):
+        b = copy.deepcopy(self.bundle)
+        b["children"] = {"data": None}
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        result = inspect_runtime(self.path)
+        self.assertEqual(result["task_status"], "COMPLETED")
+        self.assertEqual(result["collaboration_status"], "INVALID")
+
+    def test_inspection_distinguishes_partial_role_list_from_no_observed_roles(self):
+        b = copy.deepcopy(self.bundle)
+        b["children"]["data"] = b["children"]["data"][:1]
+        b["notifications"] = [b["notifications"][-1]]
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        self.assertEqual(inspect_runtime(self.path)["collaboration_status"], "INCOMPLETE")
+
+    def test_inspection_can_report_root_outcome_without_project_model_assignment(self):
+        self.path.write_text(json.dumps(self.bundle), encoding="utf-8")
+        result = inspect_runtime(self.path, None)
+        self.assertEqual(result["task_status"], "COMPLETED")
+        self.assertEqual(result["collaboration_status"], "NOT_CHECKED")
+        self.assertIn("项目模型分配不可用", result["detail"])
+
+    def test_inspection_reports_task_failure_separately(self):
+        b = copy.deepcopy(self.bundle)
+        b["notifications"][-1]["params"]["turn"]["status"] = "failed"
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        result = inspect_runtime(self.path)
+        self.assertEqual(result["task_status"], "FAILED")
+        self.assertEqual(result["collaboration_status"], "NOT_CHECKED")
+
+    def test_inspection_distinguishes_incomplete_lifecycle_from_invalid_records(self):
+        b = copy.deepcopy(self.bundle)
+        b["notifications"] = b["notifications"][:2] + b["notifications"][-1:]
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        self.assertEqual(inspect_runtime(self.path)["collaboration_status"], "INCOMPLETE")
+        b = copy.deepcopy(self.bundle)
+        b["children"]["data"][0]["model"] = "unexpected/model"
+        self.path.write_text(json.dumps(b), encoding="utf-8")
+        self.assertEqual(inspect_runtime(self.path)["collaboration_status"], "INVALID")
 
     def test_custom_model_assignment_can_use_one_model_for_every_role(self):
         b = copy.deepcopy(self.bundle)

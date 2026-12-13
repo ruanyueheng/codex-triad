@@ -4,8 +4,7 @@ from threading import Thread
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from .gui_widgets import (Button, MUTED, Panel, RED, TEAL, dialog, face,
-                          label, line, reader, row)
+from .gui_widgets import Button, Panel, dialog, face, label, line, reader, row
 from .models import ROLE_FAMILIES, discover_models, latest_model
 from .storage import InstallationError
 from .templates import EFFORTS
@@ -39,22 +38,22 @@ class SettingsPage:
         label(title, "团队模型", size=17, bold=True).pack(side="left")
         self.lookup = Button(title, "读取模型列表", self.fetch, icon=app.art["search"], height=35, size=13, width=143)
         self.lookup.pack(side="right")
-        label(title, "可能联网，不发起生成", color=MUTED, size=12).pack(side="right", padx=11)
+        note = "可能联网，不发起生成" if app.has_cli else "未找到 CLI，可手动填写"
+        label(title, note, color=self.palette.muted, size=12).pack(side="right", padx=11)
         form = Panel(self.frame, height=241, width=1)
         form.pack(fill="both", expand=True)
         box = form.inner
         head = row(box)
         head.pack(fill="x", padx=17, pady=(10, 3))
-        label(head, "职责", color=MUTED, size=13, width=13).pack(side="left")
-        label(head, "模型 ID  ·  可手动输入", color=MUTED, size=13).pack(side="left")
-        label(head, "推理强度", color=MUTED, size=13, width=13).pack(side="right")
-        style = ttk.Style(app.root)
-        style.configure("Triad.TCombobox", padding=5)
+        label(head, "职责", color=self.palette.muted, size=13, width=13).pack(side="left")
+        label(head, "模型 ID  ·  可手动输入", color=self.palette.muted, size=13).pack(side="left")
+        label(head, "推理强度", color=self.palette.muted, size=13, width=13).pack(side="right")
         self.variables = {}
         for role, name in ROLES.items():
             lane = row(box)
             lane.pack(fill="x", padx=17, expand=True)
-            label(lane, name, size=14, bold=True, width=12).pack(side="left")
+            label(lane, image=app.art[role]).pack(side="left", padx=(0, 8))
+            label(lane, name, size=14, bold=True, width=6).pack(side="left")
             model_id, effort = tk.StringVar(lane), tk.StringVar(lane)
             self.variables[role] = model_id, effort
             choice = ttk.Combobox(lane, textvariable=effort, font=face(14), width=10, state="readonly",
@@ -73,19 +72,35 @@ class SettingsPage:
         label(limit, "并发上限", size=14, bold=True, width=12).pack(side="left")
         self.limit = ttk.Spinbox(limit, from_=1, to=16, width=6, font=face(14))
         self.limit.pack(side="left")
-        label(limit, "仅修改当前项目，保留已有的用户配置", size=13, color=MUTED).pack(side="left", padx=14)
+        label(limit, "仅修改当前项目，保留用户配置", size=13, color=self.palette.muted).pack(side="left", padx=14)
         info = row(self.frame)
         info.pack(fill="x", pady=(16, 0))
         label(info, "项目配置检查", size=16, bold=True).pack(side="left")
         Button(info, "查看详情", self.details, height=34, size=13, padding=12).pack(side="right")
-        self.summary = label(info, size=13, color=MUTED)
+        self.summary = label(info, size=13, color=self.palette.muted)
         self.summary.pack(side="left", padx=15)
         buttons = row(self.frame)
         buttons.pack(side="bottom", fill="x", pady=(12, 0))
         self.preview_button = Button(buttons, "预览配置差异", self.preview, style="primary", height=44,
                                      width=160, bold=True)
         self.preview_button.pack(side="right")
-        Button(buttons, "重新读取项目", self.app.refresh_project, height=44).pack(side="left")
+        Button(buttons, "重新读取项目", self.reload, height=44).pack(side="left")
+
+    @property
+    def palette(self):
+        return self.app.root.palette
+
+    def changed(self):
+        saved = self.assignment
+        return saved is not None and (
+            self.limit.get() != str(saved.limit) or any(
+                self.models[r].get().strip() != saved.models[r] or self.efforts[r].get() != saved.efforts[r]
+                for r in ROLES))
+
+    def reload(self):
+        if not self.changed() or messagebox.askyesno(
+                "重新读取项目", "放弃本次模型设置并重新读取项目吗？", default="no", parent=self.app.root):
+            self.app.refresh_project()
 
     def reflect(self, role):
         if self.app.page != "settings":
@@ -104,7 +119,7 @@ class SettingsPage:
             status = f"{len(issues)} 项需要检查"
         else:
             status = "本地配置已通过"
-        self.summary.configure(text=status, fg=MUTED if issues or not self.app.checks else TEAL)
+        self.summary.configure(text=status, fg=self.palette.muted if issues or not self.app.checks else self.palette.accent)
         if keep_form and self.is_current(self.assignment):
             for role in ROLES:
                 self.reflect(role)
@@ -132,7 +147,7 @@ class SettingsPage:
             self.models[role].set(self.assignment.models[role])
             self.efforts[role].set(self.assignment.efforts[role])
         self.limit.set(self.assignment.limit)
-        self.lookup.set(enabled=self.pending is None)
+        self.lookup.set(enabled=self.app.has_cli and self.pending is None)
         self.preview_button.set(enabled=True)
         self.app.notify("这里显示目标配置。预览并确认后才会写入项目。")
 
@@ -196,11 +211,11 @@ class SettingsPage:
 
     def details(self):
         if self.app.refresh_id:
-            self.app.refresh_project()
+            self.app.commit_path()
         checks = sorted(self.app.checks, key=lambda c: ("FAIL", "WARN", "UNKNOWN", "PASS").index(c.level))
         sheet = dialog(self.app.root, "项目配置检查")
         label(sheet, "项目配置检查", size=21, bold=True).pack(anchor="w", padx=22, pady=(20, 8))
-        label(sheet, "仅检查本地文件，未验证客户端权限、实际模型或任务执行。", color=MUTED).pack(
+        label(sheet, "仅检查本地文件，未验证客户端权限、实际模型或任务执行。", color=self.palette.muted).pack(
             anchor="w", padx=22, pady=(0, 16))
         Button(sheet, "关闭", sheet.destroy).pack(side="bottom", anchor="e", padx=22, pady=15)
         levels = {"PASS": "通过", "WARN": "提示", "FAIL": "问题", "UNKNOWN": "未知"}
@@ -224,10 +239,10 @@ class SettingsPage:
         sheet = dialog(self.app.root, "预览配置差异", 800, 610)
         count = sum(line.startswith("WOULD INSTALL ") for line in plan.lines)
         label(sheet, f"配置差异   /   {count} 个文件", size=20, bold=True).pack(anchor="w", padx=22, pady=(18, 5))
-        label(sheet, str(plan.project), color=MUTED, size=13, wraplength=735).pack(anchor="w", padx=22)
+        label(sheet, str(plan.project), color=self.palette.muted, size=13, wraplength=735).pack(anchor="w", padx=22)
         warnings = any(line.startswith("WARNING ") for line in plan.lines)
         note = "部分用户配置会保留，请核对下方 WARNING。" if warnings else "请检查下方差异。仅确认后才会写入该项目。"
-        label(sheet, note if count else "无需写入。", color=RED if warnings else TEAL, size=13).pack(
+        label(sheet, note if count else "无需写入。", color=self.palette.red if warnings else self.palette.accent, size=13).pack(
             anchor="w", padx=22, pady=(4, 12))
         tools = row(sheet)
         tools.pack(side="bottom", fill="x", padx=22, pady=15)
