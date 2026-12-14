@@ -11,6 +11,11 @@ from .templates import EFFORTS
 from .workbench import Assignment, ROLES
 
 ERRORS = (ValueError, OSError, InstallationError, RuntimeError)
+ROLE_HINTS = {
+    "main": "规划步骤、整合结果并验证交付。",
+    "worker": "并行调查代码、资料和可行方案。",
+    "advisor": "独立审查重要改动，指出风险和遗漏。",
+}
 ADVICE = {
     "MISSING_CONFIG": "首次使用可以直接启动任务。需要固定团队时，请填写三个模型后预览差异。",
     "BAD_CONFIG": "请按下方位置修正 .codex/config.toml 的格式，再重新读取项目。",
@@ -36,6 +41,8 @@ class SettingsPage:
         title = row(self.frame)
         title.pack(fill="x", pady=(13, 8))
         label(title, "团队模型", size=17, bold=True).pack(side="left")
+        self.pending_label = label(title, size=12, bold=True, color=self.palette.amber)
+        self.pending_label.pack(side="left", padx=(12, 0))
         self.lookup = Button(title, "读取模型列表", self.fetch, icon=app.art["search"], height=35, size=13, width=143)
         self.lookup.pack(side="right")
         note = "可能联网，不发起生成" if app.has_cli else "未找到 CLI，可手动填写"
@@ -48,10 +55,12 @@ class SettingsPage:
         label(head, "职责", color=self.palette.muted, size=13, width=13).pack(side="left")
         label(head, "模型 ID  ·  可手动输入", color=self.palette.muted, size=13).pack(side="left")
         label(head, "推理强度", color=self.palette.muted, size=13, width=13).pack(side="right")
-        self.variables = {}
+        self.variables, self.notes, self.revert = {}, {}, {}
         for role, name in ROLES.items():
-            lane = row(box)
-            lane.pack(fill="x", padx=17, expand=True)
+            group = row(box)
+            group.pack(fill="x", padx=17, expand=True)
+            lane = row(group)
+            lane.pack(fill="x")
             label(lane, image=app.art[role]).pack(side="left", padx=(0, 8))
             label(lane, name, size=14, bold=True, width=6).pack(side="left")
             model_id, effort = tk.StringVar(lane), tk.StringVar(lane)
@@ -64,15 +73,27 @@ class SettingsPage:
             model.bind("<<ComboboxSelected>>", lambda e, r=role: self.adjust(r, reset=True))
             model.bind("<FocusOut>", lambda e, r=role: self.adjust(r))
             self.models[role], self.efforts[role] = model, choice
+            detail = row(group, height=24)
+            detail.pack(fill="x", padx=(102, 0))
+            detail.pack_propagate(False)
+            self.revert[role] = Button(detail, "还原此项", lambda r=role: self.restore(r),
+                                       style="link", size=12, padding=5, height=24)
+            self.notes[role] = label(detail, size=12, width=1, color=self.palette.muted)
+            self.notes[role].pack(side="left", fill="x", expand=True)
             for variable in self.variables[role]:
                 variable.trace_add("write", lambda *_, r=role: self.reflect(r))
         line(box, padx=17, pady=(5, 0))
         limit = row(box)
         limit.pack(fill="x", padx=17, pady=10)
         label(limit, "并发上限", size=14, bold=True, width=12).pack(side="left")
-        self.limit = ttk.Spinbox(limit, from_=1, to=16, width=6, font=face(14))
+        self.limit_value = tk.StringVar(limit)
+        self.limit = ttk.Spinbox(limit, from_=1, to=16, width=6, font=face(14), textvariable=self.limit_value)
         self.limit.pack(side="left")
-        label(limit, "仅修改当前项目，保留用户配置", size=13, color=self.palette.muted).pack(side="left", padx=14)
+        self.notes["limit"] = label(limit, size=12, color=self.palette.muted)
+        self.notes["limit"].pack(side="left", padx=14)
+        self.revert["limit"] = Button(limit, "还原此项", lambda: self.restore("limit"), style="link",
+                                      size=12, padding=5, height=24)
+        self.limit_value.trace_add("write", lambda *_: self.show_changes())
         info = row(self.frame)
         info.pack(fill="x", pady=(16, 0))
         label(info, "项目配置检查", size=16, bold=True).pack(side="left")
@@ -90,12 +111,42 @@ class SettingsPage:
     def palette(self):
         return self.app.root.palette
 
-    def changed(self):
+    def changes(self):
         saved = self.assignment
-        return saved is not None and (
-            self.limit.get() != str(saved.limit) or any(
-                self.models[r].get().strip() != saved.models[r] or self.efforts[r].get() != saved.efforts[r]
-                for r in ROLES))
+        if saved is None:
+            return {}
+        edits = {}
+        for role, (model, effort) in self.variables.items():
+            if model.get().strip() != saved.models[role] or effort.get() != saved.efforts[role]:
+                edits[role] = f"原值  {saved.models[role] or '未指定'}  ·  {saved.efforts[role]}"
+        if self.limit_value.get() != str(saved.limit):
+            edits["limit"] = f"原值  {saved.limit}"
+        return edits
+
+    def changed(self):
+        return bool(self.changes())
+
+    def show_changes(self):
+        changes = self.changes()
+        self.pending_label.configure(text=f"{len(changes)} 项待应用" if changes else "")
+        for key, note in self.notes.items():
+            if key in changes:
+                note.configure(text=changes[key], fg=self.palette.amber)
+                self.revert[key].pack(side="right")
+            else:
+                note.configure(text=ROLE_HINTS.get(key, "最多同时运行的子代理数量，范围 1–16。"), fg=self.palette.muted)
+                self.revert[key].pack_forget()
+
+    def restore(self, key):
+        if not self.is_current(self.assignment):
+            return
+        if key == "limit":
+            self.limit.set(self.assignment.limit)
+        else:
+            self.models[key].set(self.assignment.models[key])
+            self.adjust(key)
+            self.efforts[key].set(self.assignment.efforts[key])
+        self.app.notify("已还原这一项，项目文件未改变。")
 
     def reload(self):
         if not self.changed() or messagebox.askyesno(
@@ -108,6 +159,7 @@ class SettingsPage:
         model, effort = self.variables[role]
         self.app.model_vars[role].set(model.get().strip() or "请选择或输入模型")
         self.app.roles[role].configure(text=effort.get())
+        self.show_changes()
 
     def load(self, project, *, keep_form=False):
         issues = [c for c in self.app.checks if c.level in ("WARN", "FAIL")]
@@ -130,10 +182,11 @@ class SettingsPage:
         self.preview_button.set(enabled=False)
         self.lookup.set(enabled=False)
         for role in ROLES:
-            self.models[role].configure(values=())
+            self.models[role].configure(values=(), state="disabled")
             self.models[role].set("")
-            self.efforts[role].configure(values=EFFORTS)
+            self.efforts[role].configure(values=EFFORTS, state="disabled")
             self.efforts[role].set("")
+        self.limit.configure(state="disabled")
         self.limit.set("")
         if not project:
             self.app.notify("请先选择有效的项目目录。", error=True)
@@ -144,8 +197,11 @@ class SettingsPage:
             self.app.notify(f"无法载入配置。{exc}", error=True)
             return
         for role in ROLES:
+            self.models[role].configure(state="normal")
+            self.efforts[role].configure(state="readonly")
             self.models[role].set(self.assignment.models[role])
             self.efforts[role].set(self.assignment.efforts[role])
+        self.limit.configure(state="normal")
         self.limit.set(self.assignment.limit)
         self.lookup.set(enabled=self.app.has_cli and self.pending is None)
         self.preview_button.set(enabled=True)
@@ -210,7 +266,7 @@ class SettingsPage:
             return False
 
     def details(self):
-        if self.app.refresh_id:
+        if self.app.path_pending:
             self.app.commit_path()
         checks = sorted(self.app.checks, key=lambda c: ("FAIL", "WARN", "UNKNOWN", "PASS").index(c.level))
         sheet = dialog(self.app.root, "项目配置检查")

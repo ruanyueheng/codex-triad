@@ -15,7 +15,9 @@ Codex Triad 将实现、探索和审查分成三种职责。你来选择模型�
 
 ## 安装
 
-在你的项目目录运行：
+**Windows x64 桌面预览版**可以直接双击单文件 `codex-triad-<版本>-windows-x64.exe`。使用便携 ZIP 时，完整解压后打开 `Codex Triad.exe`。两种版本都内置 Python 和 Tk，可离线编辑任务、复制指令。启动新会话需要另装并登录 Codex CLI。[查看构建和使用说明](docs/GETTING_STARTED.md#graphical-task-workbench)
+
+要安装 skill，在你的项目目录运行以下命令。
 
 ```bash
 npx skills add ruanyueheng/codex-triad --agent codex
@@ -25,7 +27,7 @@ npx skills add ruanyueheng/codex-triad --agent codex
 
 ## 使用
 
-想用图形界面时，打开任务工作台：
+已安装 skill 时，可以用以下命令打开任务工作台。
 
 ```bash
 python .agents/skills/codex-triad/scripts/triad.py gui --project .
@@ -35,7 +37,9 @@ python .agents/skills/codex-triad/scripts/triad.py gui --project .
 
 选好项目后，写下任务或套用模板，关联文件；也可以从 Git 中选择审查范围，区分已暂存、未暂存/未跟踪及全部改动。Triad 只读取本机路径和状态，启动前会重新核对，不会自行上传 diff；选中后自动切换为只读审查。切换“自动协作 / 快速处理 / 多人协作 / 只做审查”，右侧会预览分工。按 `Ctrl+S` 在本机保存草稿，按 `Ctrl+P` 预览指令。你可以复制指令，或点“在 Codex 中启动”打开新会话。实际执行会使用 Codex 额度。
 
-在**项目设置**里可以检查本地配置，填写或选择三种角色的模型、推理强度和并发上限。先预览文件差异，确认后才会写入当前项目。未配置角色也能使用工作台。Windows 源码用户可双击 `scripts/triad_gui.pyw`。图形界面需要 Python 的 Tk 支持。[操作说明和示例环境](docs/GETTING_STARTED.md#graphical-task-workbench)
+点击高亮字段就能填写模板，也可以用 `Tab` 和 `Shift+Tab` 前后切换。按 `Ctrl+Shift+D` 打开草稿箱，按正文、协作模式和路径搜索，预览后再恢复。
+
+**项目设置**会显示改动前的模型、推理强度和并发上限，支持逐项还原。先预览文件差异，确认后才会写入当前项目。Windows 源码用户可用支持 Tk 的 Python 双击运行 `scripts/triad_gui.pyw`。[操作说明和示例环境](docs/GETTING_STARTED.md#graphical-task-workbench)
 
 也可以在项目的 Codex 对话里配置三种角色。
 

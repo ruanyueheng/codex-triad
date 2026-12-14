@@ -28,17 +28,21 @@ def _text(parent, **kw):
 
 
 class TemplateWindow:
-    def __init__(self, app, modes, draft=None):
+    def __init__(self, app, modes, draft=None, *, store=None):
         self.app = app
         self.palette = colors(app.root)
         self.names = {key: mode[0] for key, mode in modes.items()}
-        self.store = TemplateLibrary()
+        self.store = store if store is not None else TemplateLibrary()
         self.win = dialog(app.root, "模板库", 860, 590)
         self.win.minsize(750, 520)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.bind("<Escape>", self.close)
         self.editing = False
         self.current = None
+        # Window-local values only. A saved copy and its preset can have identical definitions.
+        self.fills = {}
+        self.inputs = {}
+        self.win.bind("<Destroy>", self.forget_fills)
         self.page = row(self.win)
         self.page.pack(fill="both", expand=True)
         if draft is not None:
@@ -46,14 +50,30 @@ class TemplateWindow:
         else:
             self.library()
 
+    @property
+    def template_id(self):
+        if self.current:
+            key, template = self.current
+            return key or template
+
+    def forget_fills(self, event):
+        if event.widget == self.win:
+            self.fills.clear()
+            self.inputs.clear()
+
     def close(self, event=None):
-        if not self.editing or self.discard():
+        if self.discard(closing=True):
             self.win.destroy()
         return "break"
 
-    def discard(self):
-        return self.form_values() == self.initial or messagebox.askyesno(
-            "放弃修改", "模板尚未保存，确定放弃本次编辑吗？", parent=self.win)
+    def discard(self, *, closing=False):
+        warnings = []
+        if self.editing and self.form_values() != self.initial:
+            warnings.append("模板修改尚未保存。")
+        if closing and self.fills:
+            warnings.append(f"{len(self.fills)} 份模板的填写内容还未填入任务，关闭后会清空。")
+        return not warnings or messagebox.askyesno(
+            "放弃修改", "\n".join(warnings) + "\n\n确定放弃吗？", default="no", parent=self.win)
 
     def reset(self, title, hint):
         for child in self.page.winfo_children():
@@ -125,7 +145,7 @@ class TemplateWindow:
                 self.display(key, template)
                 break
         else:
-            self.display(None, EXAMPLES[0])
+            self.display(None, select if select in EXAMPLES else EXAMPLES[0])
         if error:
             self.error(error)
 
@@ -138,6 +158,7 @@ class TemplateWindow:
         if (key, template) == self.current:
             return
         self.current = key, template
+        self.inputs = {}
         for section in (self.detail, self.actions):
             for child in section.winfo_children():
                 child.destroy()
@@ -159,7 +180,7 @@ class TemplateWindow:
         heading.pack(fill="x", pady=(1, 10))
         label(heading, self.names[template.mode], size=13, color=self.palette.accent, bold=True).pack(side="right", padx=(10, 0))
         label(heading, template.name, size=17, bold=True, wraplength=370, justify="left").pack(side="left")
-        self.inputs = {}
+        remembered = self.fills.get(self.template_id, {})
         fields = template.fields
         if fields:
             # A scrollable two-column form also works with the maximum of twelve fields.
@@ -188,7 +209,7 @@ class TemplateWindow:
                 cell.grid(row=i//2, column=i%2, sticky="ew", padx=(0, 6) if not i%2 else (6, 0))
                 cell.pack_propagate(False)
                 label(cell, field, size=13, color=self.palette.muted).pack(anchor="w")
-                value = tk.StringVar(self.win)
+                value = tk.StringVar(self.win, value=remembered.get(field, ""))
                 self.inputs[field] = value
                 box = ttk.Entry(cell, textvariable=value, font=face(14), width=1)
                 box.pack(fill="x", pady=(4, 8), ipady=4)
@@ -208,6 +229,10 @@ class TemplateWindow:
     def update_preview(self, *_):
         template = self.current[1]
         values = {k: v.get() for k, v in self.inputs.items() if v.get().strip()}
+        if values:
+            self.fills[self.template_id] = values
+        else:
+            self.fills.pop(self.template_id, None)
         self.count.configure(text=f"已填 {len(values)}/{len(self.inputs)}   ·   {len(template.checks)} 条验收标准")
         try:
             rendered = template.render(values, preview=True)
@@ -225,7 +250,9 @@ class TemplateWindow:
                 self.preview.tag_add("field", pos, end)
                 pos = self.preview.search(token, end, stopindex="end")
         self.preview.configure(state="disabled")
-        self.hint.configure(text="填写内容仅用于本次任务。导出只包含模板定义。", fg=self.palette.muted)
+        others = len(self.fills) - int(bool(values))
+        note = f"另有 {others} 份模板已填写。" if others else ""
+        self.hint.configure(text=note + "填写内容仅在本窗口保留，不随模板保存或导出。", fg=self.palette.muted)
 
     def apply(self):
         template = self.current[1]
@@ -234,8 +261,13 @@ class TemplateWindow:
             app = self.app
             if app.git_changes and template.mode != "review":
                 raise WorkflowError("当前已选择 Git 改动。请使用只读模板，或先在工作台清除 Git 范围。")
-            if app.task.get("1.0", "end-1c").strip() and not messagebox.askyesno(
-                    "替换任务", "用预览内容替换任务文字和协作方式吗？当前文件和 Git 选择会保留。", parent=self.win):
+            warnings = []
+            if app.task.get("1.0", "end-1c").strip():
+                warnings.append("将替换当前任务文字和协作方式，保留文件和 Git 选择。")
+            if self.fills.keys() - {self.template_id}:
+                warnings.append("关闭模板库后，其他模板的填写内容会清空。")
+            if warnings and not messagebox.askyesno(
+                    "填入任务", "\n".join(warnings) + "\n\n确定填入当前预览内容吗？", default="no", parent=self.win):
                 return
             self.win.destroy()
             app.show("tasks")
@@ -251,9 +283,12 @@ class TemplateWindow:
     def remove(self):
         key, template = self.current
         name = template.name if template else "损坏的模板"
-        if messagebox.askyesno("删除模板", f"确定从本机模板库删除“{name}”吗？已保存的草稿会保留。", parent=self.win):
+        note = "本次填写内容也会清空。" if key in self.fills else ""
+        if messagebox.askyesno("删除模板", f"确定从本机模板库删除“{name}”吗？{note}已保存的草稿会保留。",
+                               default="no", parent=self.win):
             try:
                 self.store.remove(key)
+                self.fills.pop(key, None)
                 self.library()
             except ERRORS as exc:
                 self.error(exc)
@@ -338,13 +373,20 @@ class TemplateWindow:
 
     def back(self):
         if self.discard():
-            self.library(self.current[0] if self.current else None)
+            self.library(self.template_id)
 
     def save(self, key):
         try:
             name, mode, body, checks = self.form_values()
             template = TaskTemplate(name.strip(), mode, body.strip(), tuple(c.strip() for c in checks.splitlines() if c.strip()))
-            self.library(self.store.save(template, key))
+            lost = self.fills.get(key, {}).keys() - set(template.fields)
+            if lost and not messagebox.askyesno(
+                    "填写项有变化", f"保存将清空 {len(lost)} 个已删除或改名的填写项。继续保存吗？",
+                    default="no", parent=self.win):
+                return
+            # Only rebuild the form (and drop removed fields) after the write succeeds.
+            saved_key = self.store.save(template, key)
+            self.library(saved_key)
             self.hint.configure(text="已保存到本机模板库。填写内容后可预览任务。", fg=self.palette.accent)
         except ERRORS as exc:
             self.error(exc)

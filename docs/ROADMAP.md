@@ -9,7 +9,9 @@ The workbench now supports task templates, explicit Git change scopes, project f
 1. [x] **Review a change set.** Pick paths from local Git status, separate staged from working-tree/untracked changes, bind the exact status snapshot, and revalidate it before use. Renames, deletions and mixed staged/unstaged files are shown; diffs are not automatically uploaded.
 2. [x] **Separate task outcome from collaboration evidence.** The review panel now distinguishes a completed/failed/unknown root turn from verified, incomplete, unobserved or invalid role evidence. Strict `report` verification remains unchanged.
 3. [x] **Control local draft retention.** Remove one saved draft or all drafts for the current project after confirmation; stale Git selections are revalidated during restore.
-4. [ ] **Reuse team workflows.** Let a user turn a draft into a reusable template with named fields and acceptance checks. Keep project paths and completed task text out of exports by default.
+4. [x] **Reuse team workflows.** Turn a draft into a reusable template with named fields and acceptance checks. Keep project paths and completed task text out of exports by default.
+5. [x] **Find and preview drafts.** Search saved text, collaboration modes and paths within a project. Preview references and recheck them on restore.
+6. [x] **Distribute Windows previews.** Build a single executable and a folder ZIP, test both in isolation and generate a checksum for each.
 
 ## Compatibility and evaluation
 

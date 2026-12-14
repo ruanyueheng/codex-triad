@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from codex_triad.git_status import GitChange
+
 try:
     import tkinter as tk
     from codex_triad.gui import TaskWindow
@@ -83,6 +85,31 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.app.cards["quick"].select()
         self.assertEqual(self.app.roles["worker"]["text"], "不委派")
 
+    def test_template_highlights_repeated_fields_and_navigates_both_ways(self):
+        app = self.app
+        app.task.insert("1.0", "🚀[功能名称][功能名称]\n[普通文字] [用户和场景]")
+        app.task.mark_set("insert", "1.0")
+        self.root.update()
+        self.assertIn("3 项", app.field_button.text)
+        app.field_button.invoke()
+        first = app.task.index("sel.first")
+        self.assertEqual(app.task.get("sel.first", "sel.last"), "[功能名称]")
+        app.tab_field()
+        self.assertNotEqual(first, app.task.index("sel.first"))
+        self.assertEqual(app.task.get("sel.first", "sel.last"), "[功能名称]")
+        app.tab_field(back=True)
+        self.assertEqual(first, app.task.index("sel.first"))
+        app.tab_field(back=True)
+        self.assertEqual(app.task.get("sel.first", "sel.last"), "[用户和场景]")
+        app.appearance.invoke()
+        self.assertEqual(app.task.tag_cget("field", "background"), DARK.tint)
+        app.task.delete("1.0", "end")
+        app.task.insert("1.0", "只留下[普通文字]")
+        self.root.update()
+        self.assertEqual(app.field_button.winfo_manager(), "")
+        self.assertFalse(app.task.tag_ranges("field"))
+        self.assertIn("[普通文字]", app.prompt())
+
     def test_appearance_survives_restart_without_resetting_task_or_model_form(self):
         app = self.app
         self.assertIs(app.palette, LIGHT)
@@ -137,6 +164,77 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertFalse(app.settings.lookup.enabled)
         self.assertEqual(list(self.project.iterdir()), [])
 
+    def test_copy_shortcut_only_runs_in_task_editor(self):
+        self.app.task.insert("1.0", "Copy this task, not whatever has focus elsewhere.")
+        self.root.deiconify()
+        self.window.deiconify()
+        self.root.update()
+        try:
+            with patch.object(self.window, "clipboard_clear") as clear, patch.object(
+                    self.window, "clipboard_append") as append:
+                self.app.path_entry.focus_force()
+                self.root.update()
+                self.assertIs(self.window.focus_get(), self.app.path_entry)
+                self.app.path_entry.event_generate("<Control-Shift-C>")
+                self.root.update()
+                clear.assert_not_called()
+                append.assert_not_called()
+
+                self.app.task.focus_force()
+                self.root.update()
+                self.assertIs(self.window.focus_get(), self.app.task)
+                self.app.task.event_generate("<Control-Shift-C>")
+                self.root.update()
+                clear.assert_called_once_with()
+                append.assert_called_once_with(self.app.prompt())
+        finally:
+            self.window.withdraw()
+            self.root.withdraw()
+            self.root.update()
+
+    def test_preview_copy_shortcut_uses_preview_and_refuses_stale_text(self):
+        self.root.deiconify()
+        self.window.deiconify()
+        self.root.update()
+        try:
+            self.app.task.insert("1.0", "Copy exactly the instruction shown in this preview.")
+            self.app.preview_button.invoke()
+            self.root.update()
+            preview = self.window.grab_current()
+            self.assertIsNotNone(preview)
+            self.assertTrue(preview.bind("<Control-Shift-C>"))
+            content = next(widget for widget in descendants(preview) if isinstance(widget, tk.Text))
+
+            with patch.object(self.window, "clipboard_clear") as clear, patch.object(
+                    self.window, "clipboard_append") as append:
+                content.focus_force()
+                self.root.update()
+                self.assertIs(preview.focus_get(), content)
+                content.event_generate("<Control-Shift-C>")
+                self.root.update()
+                clear.assert_called_once_with()
+                append.assert_called_once_with(self.app.prompt())
+            self.assertFalse(preview.winfo_exists())
+
+            self.app.preview_button.invoke()
+            self.root.update()
+            preview = self.window.grab_current()
+            self.app.task.insert("end", " Edited after preview.")
+            self.root.update()
+            with patch.object(self.window, "clipboard_clear") as clear, patch.object(
+                    self.window, "clipboard_append") as append:
+                self.press("复制指令")
+                clear.assert_not_called()
+                append.assert_not_called()
+            self.assertTrue(preview.winfo_exists())
+            self.assertIn("内容发生变化", self.app.status.get())
+        finally:
+            if self.window.grab_current() is not None:
+                self.window.grab_current().destroy()
+            self.window.withdraw()
+            self.root.withdraw()
+            self.root.update()
+
     def test_close_can_cancel_save_or_discard_and_failed_saves_keep_editor_open(self):
         self.app.task.insert("1.0", "unfinished task")
         with patch.object(self.window, "destroy") as destroy, patch(
@@ -170,6 +268,187 @@ class WorkbenchGuiTests(unittest.TestCase):
             destroy.assert_not_called()
         self.assertEqual(self.app.page, "settings")
         self.assertEqual(self.app.settings.models["main"].get(), "unapplied")
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_switch_after_path_timer_still_requires_confirmation_on_blur(self):
+        app = self.app
+        other = self.project.parent / "另一项目"
+        other.mkdir()
+        app.show("settings")
+        app.settings.models["main"].set("unapplied")
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]) as ask:
+            app.project.set(str(other))
+            app.cancel_path_timer()
+            with patch.object(app.path_entry, "focus_get", return_value=app.path_entry):
+                app.check_path()
+            ask.assert_not_called()
+            self.assertTrue(app.path_pending)
+            with self.assertRaisesRegex(WorkflowError, "确认切换项目"):
+                app.current_project()
+            app.leave_path()
+            self.root.update()
+            self.assertEqual(ask.call_count, 1)
+            self.assertEqual(app.current_project(), self.project)
+            self.assertEqual(app.settings.models["main"].get(), "unapplied")
+            app.project.set(str(other / "missing"))
+            app.commit_path()
+            self.assertEqual(app.current_project(), self.project)
+            self.assertTrue(app.settings.changed())
+            app.project.set(str(other))
+            app.restore_path()
+            self.assertEqual(ask.call_count, 1)
+            app.project.set(str(other))
+            app.commit_path()
+            self.assertEqual(ask.call_count, 2)
+            self.assertEqual(app.current_project(), other)
+            self.assertEqual(app.settings.assignment.project, other)
+            self.assertFalse(app.settings.changed())
+            self.assertIsNone(app.refresh_id)
+        self.assertFalse(list(other.iterdir()))
+        self.assertFalse(list(self.project.iterdir()))
+
+    def test_settings_revert_one_role_and_limit_without_writes(self):
+        app = self.app
+        app.show("settings")
+        form = app.settings
+        form.models["main"].set("edited-main")
+        form.efforts["main"].set("low")
+        form.limit.set("7")
+        self.assertEqual(form.pending_label["text"], "2 项待应用")
+        self.assertIn("high", form.notes["main"]["text"])
+        app.show("tasks")
+        app.show("settings")
+        form.revert["main"].invoke()
+        self.assertEqual(form.models["main"].get(), form.assignment.models["main"])
+        self.assertEqual(form.efforts["main"].get(), form.assignment.efforts["main"])
+        self.assertEqual(form.limit.get(), "7")
+        self.assertEqual(form.pending_label["text"], "1 项待应用")
+        form.revert["limit"].invoke()
+        self.assertFalse(form.changed())
+        self.assertEqual(form.pending_label["text"], "")
+        self.assertEqual(list(self.project.iterdir()), [])
+        app.project.set("")
+        app.commit_path()
+        self.assertTrue(form.models["main"].instate(["disabled"]))
+        self.assertTrue(form.limit.instate(["disabled"]))
+        self.assertFalse(form.preview_button.enabled)
+
+    def test_template_fills_survive_navigation_and_cancelled_edit_until_window_closes(self):
+        library = self.app.templates()
+        library.inputs["模块"].set("  订单导入  ")
+        self.press("接口变更")
+        library.inputs["接口"].set("orders.import")
+        self.press("编辑副本")
+        self.press("返回模板库")
+        self.assertEqual(library.current[1].name, "接口变更")
+        self.assertEqual(library.inputs["接口"].get(), "orders.import")
+        self.press("提交前审查")
+        self.assertEqual(library.inputs["模块"].get(), "  订单导入  ")
+        self.assertEqual(library.preview.get("1.0", "end-1c").count("订单导入"), 2)
+        self.assertIn("已填 1/2", library.count["text"])
+        library.inputs["模块"].set("")
+        self.press("回归修复")
+        self.press("提交前审查")
+        self.assertEqual(library.inputs["模块"].get(), "")
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]) as ask:
+            self.press("关闭")
+            self.assertTrue(library.win.winfo_exists())
+            self.press("接口变更")
+            self.assertEqual(library.inputs["接口"].get(), "orders.import")
+            library.close()
+            self.assertEqual(ask.call_count, 2)
+        self.assertFalse(library.win.winfo_exists())
+        self.assertEqual(library.fills, {})
+        reopened = self.app.templates()
+        self.press("接口变更")
+        self.assertEqual(reopened.inputs["接口"].get(), "")
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_template_definition_and_fills_are_separate_even_with_identical_fields(self):
+        from codex_triad.task_templates import EXAMPLES, TemplateLibrary
+
+        store = TemplateLibrary(self.home)
+        key = store.save(EXAMPLES[0])
+        library = self.app.templates()
+        library.inputs["模块"].set("preset-value")
+        library.mine.selection_set(0)
+        library.choose(None)
+        self.assertEqual(library.inputs["模块"].get(), "")
+        library.inputs["模块"].set("local-value")
+        self.press("编辑模板")
+        library.name.delete(0, "end")
+        library.name.insert(0, "修改后的模板")
+        self.press("保存模板")
+        self.assertEqual(library.inputs["模块"].get(), "local-value")
+        exported = self.project / "definition.json"
+        with patch("tkinter.messagebox.askyesno", return_value=True), patch(
+                "tkinter.filedialog.asksaveasfilename", return_value=str(exported)):
+            library.export()
+        for path in (exported, store.folder / key):
+            self.assertIn("{{模块}}", path.read_text(encoding="utf-8"))
+            self.assertNotIn("-value", path.read_text(encoding="utf-8"))
+        self.press("提交前审查")
+        self.assertEqual(library.inputs["模块"].get(), "preset-value")
+        library.inputs["关注点"].set("列名匹配")
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]) as ask:
+            library.apply()
+            self.assertTrue(library.win.winfo_exists())
+            self.assertEqual(self.app.task.get("1.0", "end-1c"), "")
+            self.assertIn("其他", ask.call_args.args[1])
+            library.apply()
+        self.assertIn("preset-value", self.app.prompt())
+        self.assertNotIn("local-value", self.app.prompt())
+
+    def test_failed_template_save_keeps_removed_field_when_returning_to_library(self):
+        from codex_triad.task_templates import TaskTemplate, TemplateLibrary
+
+        store = TemplateLibrary(self.home)
+        template = TaskTemplate("本机审查", "review", "检查 {{范围}}", ("报告问题",))
+        key = store.save(template)
+        library = self.app.templates()
+        library.mine.selection_set(0)
+        library.choose(None)
+        library.inputs["范围"].set("订单导入")
+        self.press("编辑模板")
+        library.body_text.delete("1.0", "end")
+        library.body_text.insert("1.0", "检查所有项目")
+        with patch("tkinter.messagebox.askyesno", return_value=True), patch.object(
+                library.store, "save", side_effect=OSError("disk full")):
+            self.press("保存模板")
+            self.assertIn("disk full", library.hint["text"])
+            self.press("返回模板库")
+        self.assertEqual(library.inputs["范围"].get(), "订单导入")
+        self.assertEqual(store.entries(), [(key, template)])
+
+    def test_saving_template_drops_removed_fills_only_after_confirmation(self):
+        from codex_triad.task_templates import TaskTemplate, TemplateLibrary
+
+        store = TemplateLibrary(self.home)
+        template = TaskTemplate("独立字段", "review", "审查 {{模块}}。", ("报告 {{关注点}}。",))
+        key = store.save(template)
+        library = self.app.templates()
+        library.mine.selection_set(0)
+        library.choose(None)
+        library.inputs["模块"].set("fixture-module")
+        library.inputs["关注点"].set("private-scope")
+        self.press("编辑模板")
+        library.checks.delete("1.0", "end")
+        library.checks.insert("1.0", "报告结论。")
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]) as ask:
+            self.press("保存模板")
+            self.assertTrue(library.editing)
+            self.assertEqual(library.fills[key], {"模块": "fixture-module", "关注点": "private-scope"})
+            self.press("保存模板")
+            self.assertEqual(ask.call_count, 2)
+        self.assertEqual(library.fills[key], {"模块": "fixture-module"})
+        self.assertEqual(library.inputs["模块"].get(), "fixture-module")
+        self.assertNotIn("关注点", library.inputs)
+        saved = store.entries()[0][1]
+        self.assertIn("{{模块}}", saved.pattern)
+        self.assertNotIn("private-scope", saved.pattern)
+        with patch("tkinter.messagebox.askyesno", return_value=True):
+            library.close()
         self.assertEqual(list(self.project.iterdir()), [])
 
     def test_template_library_checks_fields_and_keeps_user_inputs_out_of_exports(self):
@@ -206,6 +485,74 @@ class WorkbenchGuiTests(unittest.TestCase):
             proc.poll.return_value = proc.returncode = 0
             self.app.check_session()
             self.assertTrue(self.app.start_button.enabled)
+
+    def test_git_refresh_preserves_only_unchanged_choices_and_cancel_keeps_binding(self):
+        old = GitChange("renamed.py", "R", " ", "original.py")
+        kept = GitChange("保留.py", " ", "M")
+        moved = GitChange("moved.py", " ", "M")
+        added = GitChange("new.py", "?", "?")
+        app = self.app
+        app.set_git_changes("all", (old,), self.project)
+        app.select_mode("review")
+        with patch("codex_triad.gui.select_changes", return_value=(old, kept, moved)) as read:
+            app.review_changes()
+            sheet = self.window.grab_current()
+            listing = next(w for w in descendants(sheet) if isinstance(w, tk.Listbox))
+            self.assertEqual(listing.curselection(), (0,))
+            listing.selection_clear(0)
+            listing.selection_set(1, 2)
+            self.press("刷新")
+            self.assertEqual(listing.curselection(), (1, 2))
+            read.return_value = (added, old, GitChange(moved.path, "M", " "), kept)
+            self.press("刷新")
+            self.assertEqual(listing.curselection(), (3,))
+            labels = [w["text"] for w in descendants(sheet) if isinstance(w, tk.Label)]
+            self.assertIn("已选 1 / 4", labels)
+            self.assertTrue(any("已取消选中" in text for text in labels))
+            listing.selection_clear(0, "end")
+            self.press("刷新")
+            self.assertFalse(listing.curselection())
+            self.press("取消")
+        self.assertEqual(app.git_changes, (old,))
+
+    def test_git_picker_separates_scopes_and_recovers_from_refresh_error(self):
+        mixed = GitChange("both.py", "M", "M")
+        extra = GitChange("new.py", "?", "?")
+        with patch("codex_triad.gui.select_changes", return_value=(mixed, extra)) as read:
+            self.app.review_changes()
+            sheet = self.window.grab_current()
+            listing = next(w for w in descendants(sheet) if isinstance(w, tk.Listbox))
+            scope = next(w for w in descendants(sheet) if w.winfo_class() == "TCombobox")
+            actions = {w.text: w for w in descendants(sheet) if isinstance(w, Button)}
+            self.press("关联所选并切换只读审查")
+            self.press("全选")
+            self.assertFalse(any(isinstance(w, tk.Label) and "请至少选择" in w["text"] for w in descendants(sheet)))
+            read.return_value = (mixed,)
+            scope.set("已暂存")
+            scope.event_generate("<<ComboboxSelected>>")
+            self.root.update()
+            self.assertFalse(listing.curselection())
+            self.assertEqual(listing.size(), 1)
+            read.return_value = (extra, mixed)
+            scope.set("全部改动")
+            scope.event_generate("<<ComboboxSelected>>")
+            self.root.update()
+            self.assertEqual(listing.curselection(), (0, 1))
+            read.side_effect = OSError("unavailable")
+            self.press("刷新")
+            self.assertEqual(listing.size(), 0)
+            self.assertFalse(actions["全选"].enabled)
+            self.assertFalse(actions["关联所选并切换只读审查"].enabled)
+            self.press("关联所选并切换只读审查")
+            self.assertFalse(self.app.git_changes)
+            read.side_effect = None
+            read.return_value = (extra,)
+            self.press("刷新")
+            self.assertEqual(listing.curselection(), (0,))
+            self.press("关联所选并切换只读审查")
+        self.assertEqual(self.app.git_scope, "all")
+        self.assertEqual(self.app.git_changes, (extra,))
+        self.assertEqual(self.app.mode.get(), "review")
 
     def test_git_picker_selects_local_paths_and_rechecks_scope(self):
         def git(*args):
@@ -314,6 +661,106 @@ class WorkbenchGuiTests(unittest.TestCase):
             self.press("删除此项目全部草稿")
         self.assertEqual(store.entries(), [])
         self.assertIsNone(self.window.grab_current())
+
+    def test_saved_badge_tracks_text_mode_project_attachments_and_deletion(self):
+        app = self.app
+        app.task.insert("1.0", "review")
+        self.root.update()
+        self.assertEqual(app.draft_state["text"], "未保存")
+        self.assertFalse((self.home / ".codex-triad").exists())
+        self.assertTrue(app.save())
+        self.assertEqual(app.draft_state["text"], "草稿已保存")
+        app.task.edit_separator()
+        app.task.insert("end", " draft")
+        self.root.update()
+        self.assertEqual(app.draft_state["text"], "未保存")
+        app.task.edit_undo()
+        self.root.update()
+        self.assertEqual(app.draft_state["text"], "草稿已保存")
+        app.select_mode("team")
+        self.assertEqual(app.draft_state["text"], "未保存")
+        app.select_mode("auto")
+        app.set_files(("a.py",), self.project)
+        self.assertEqual(app.draft_state["text"], "未保存")
+        app.set_files((), None)
+        app.project.set(str(self.project.parent))
+        app.commit_path()
+        self.assertEqual(app.draft_state["text"], "未保存")
+        app.project.set(str(self.project))
+        app.commit_path()
+        self.assertEqual(app.draft_state["text"], "草稿已保存")
+        app.drafts()
+        with patch("tkinter.messagebox.askyesno", return_value=True):
+            self.press("删除选中草稿")
+        self.assertEqual(app.draft_state["text"], "未保存")
+
+    def test_draft_filter_matches_body_mode_and_renames_without_reading_project_files(self):
+        store = Drafts(self.project)
+        other = store.save(Task("相同标题\n另一份内容", "team"))
+        change = GitChange("new.py", "R", " ", "old name.py")
+        key = store.save(Task("相同标题\nCSV 预览", "review", ("file.md",), "staged", (change,)))
+        self.app.appearance.invoke()
+        with patch.object(Drafts, "restore", side_effect=AssertionError("preview must not restore")), patch(
+                "subprocess.run", side_effect=AssertionError("preview must not run Git")):
+            browser = self.app.drafts()
+            for query in ("csv", "只做审查", "FILE.MD", "old name.py", "new.py"):
+                browser.query.set(query)
+                self.root.update()
+                self.assertEqual(browser.table.get_children(), (key,))
+                self.assertFalse(browser.clear.enabled)
+                self.assertTrue(browser.restore.enabled)
+                self.assertIn("old name.py", browser.text.get("1.0", "end"))
+                self.assertIn("CSV 预览", browser.text.get("1.0", "end"))
+            browser.query.set("unknown")
+            self.assertFalse(browser.restore.enabled)
+            self.assertFalse(browser.delete.enabled)
+            self.assertNotIn("CSV", browser.text.get("1.0", "end"))
+            browser.query.set("team")
+            self.assertEqual(browser.selected(), other)
+            browser.escape(None)
+            self.assertEqual(browser.selected(), other)
+            self.assertEqual(len(browser.table.get_children()), 2)
+            self.assertTrue(browser.clear.enabled)
+        self.press("取消")
+        self.assertEqual(self.app.task.get("1.0", "end-1c"), "")
+
+    def test_draft_bulk_delete_excludes_new_saves_and_filtered_results(self):
+        store = Drafts(self.project)
+        store.save(Task("shown"))
+        store.save(Task("hidden"))
+        browser = self.app.drafts()
+        browser.query.set("shown")
+        with patch("tkinter.messagebox.askyesno", return_value=True) as ask:
+            browser.clear.invoke()
+            ask.assert_not_called()
+            self.assertEqual(len(store.entries()), 2)
+            browser.query.set("")
+            recent = store.save(Task("saved in another window"))
+            browser.clear.invoke()
+            ask.assert_called_once()
+            self.assertIn("2 份", ask.call_args.args[1])
+        self.assertEqual([entry[1] for entry in store.entries()], [recent])
+
+    def test_malformed_draft_is_removable_and_stale_files_require_text_only_consent(self):
+        store = Drafts(self.project)
+        store.save(Task("draft with stale file", "review", ("missing.py",)))
+        invalid = store.save(Task("corrupt"))
+        (store.folder / invalid).write_text("{", encoding="utf-8")
+        browser = self.app.drafts()
+        browser.table.selection_set(invalid)
+        self.root.update()
+        self.assertFalse(browser.restore.enabled)
+        self.assertFalse(browser.template.enabled)
+        self.assertTrue(browser.delete.enabled)
+        with patch("tkinter.messagebox.askyesno", side_effect=[True, False, True]):
+            self.press("删除选中草稿")
+            self.press("恢复草稿")
+            self.assertFalse(self.app.task.get("1.0", "end-1c"))
+            self.press("恢复草稿")
+        self.assertEqual(self.app.files, ())
+        self.assertEqual(self.app.mode.get(), "review")
+        self.assertEqual(self.app.draft_state["text"], "未保存")
+        self.assertTrue(self.app.unsaved_task())
 
     def test_clear_is_explicit_and_returns_to_auto(self):
         self.app.samples["审查改动"].invoke()

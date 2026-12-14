@@ -6,25 +6,44 @@ Use the graphical workbench to prepare tasks and configure roles, or use the CLI
 
 ## Graphical task workbench
 
+**Windows x64 桌面预览版**有两种包。单文件版可直接运行 `codex-triad-<版本>-windows-x64.exe`。便携 ZIP 需完整解压，让 `Codex Triad.exe` 与 `_internal` 放在同一目录。两者均可把项目文件夹拖到程序图标上启动。按 `F1` 查看快捷键和许可说明。更换版本时请解压到新目录，避免混用不同版本的依赖。
+
+**Windows x64 builds.** Run the standalone EXE or extract the complete ZIP and keep `_internal` beside `Codex Triad.exe`. Drop a project folder onto either executable or select a directory after launch. Press `F1` for shortcuts and licenses. Both builds support offline editing and copying without a separate Python installation. Starting a session requires an authenticated Codex CLI.
+
+To build both previews from a checkout, use 64-bit Windows Python with Tcl/Tk and a dedicated virtual environment. The builder tests both executables in isolation before copying them and their SHA-256 files into `dist/`.
+
+```powershell
+python -m pip install "pyinstaller>=6.16,<7"
+python tools/build_windows.py
+```
+
 在源码目录运行 `python scripts/triad.py gui --project PATH`，或在 Windows 双击 `scripts/triad_gui.pyw`。安装 wheel 后也可运行 `codex-triad-gui`。图形界面使用 Python 自带的 Tk；没有 Tk 的精简 Python 环境仍可使用原有 CLI。
 
 1. 选择项目目录。右侧显示项目文件里的模型。未配置角色时也可以继续，实际模型和分工以 Codex 会话为准。
-2. 写下任务，或选用修复问题、开发功能、审查改动、补充测试四种模板。模板会保留已有文字。用 `Tab` 逐个填写方括号中的内容，填完才能预览、复制或启动。
-3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。审查 Git 时点击“Git 改动”，选择全部、已暂存或未暂存/未跟踪范围，再勾选路径；状态中的 `M`（已修改）、`A`（新增）、`D`（删除）和 `R`（重命名）会保留。选择后自动进入只读审查，并在生成指令时重新校验所选状态。暂存审查只检查暂存 diff；未暂存审查对比工作区与索引；未跟踪文件需由 Codex 读取。Triad 只传递路径和范围，不会自动上传 diff。切换目录后须重新选择。无法安全核对的链接和共享文件会被拒绝。
+2. 写下任务，或选用修复问题、开发功能、审查改动、补充测试四种快捷模板。编辑区会显示待填项数。点击高亮字段，或用 `Tab` 和 `Shift+Tab` 前后切换。填完才能预览、复制或启动，未完成的任务也能保存为草稿。
+3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。审查 Git 时点击“Git 改动”，选择全部、已暂存或未暂存/未跟踪范围，再选择路径。按住 `Ctrl` 可多选，按 `Enter` 确认关联。同一窗口会分别保留各范围的选择。刷新后，路径或状态有变化的项目会取消选中并提示核对。状态中的 `M`（已修改）、`A`（新增）、`D`（删除）和 `R`（重命名）会保留。选择后自动进入只读审查，并在生成指令时重新校验所选状态。暂存审查只检查暂存 diff；未暂存审查对比工作区与索引；未跟踪文件需由 Codex 读取。Triad 只传递路径和范围，不会自动上传 diff。切换目录后须重新选择。无法安全核对的链接和共享文件会被拒绝。
 4. 选择协作方式并查看预览。自动模式让 Codex 按需分工，快速模式要求主协调独立处理，多人模式请求并行调查和审查，只做审查要求仅报告问题。
-5. 按 `Ctrl+P` 预览指令。点“复制指令”后自行粘贴到已有对话，或按 `Ctrl+Enter` 在 Codex 中启动新会话。执行任务可能消耗模型额度。
+5. 在任务编辑器中按 `Ctrl+Shift+C` 直接复制完整指令；按 `Ctrl+P` 可先预览，再用“复制指令”或 `Ctrl+Shift+C` 复制。预览期间任务有改动时，需关闭预览并重新核对后才能复制。自行粘贴到已有对话不会改变其权限；也可按 `Ctrl+Enter` 在 Codex 中启动新会话。执行任务可能消耗模型额度。
 
 Windows 会使用新控制台，Linux 需要 `x-terminal-emulator`。没有受支持的终端启动器时（包括当前 macOS 路径），请用“复制指令”。启动审查任务会附加 `--sandbox read-only`。复制指令不会改变已有会话的权限。
 
-**草稿**只在点击保存或按 `Ctrl+S` 时创建。每次保存都会在 `~/.codex-triad/drafts/` 下按项目新建一份明文 JSON，包含文字、模式、关联路径、所选 Git 状态和保存时间。请勿填写密钥。草稿箱可恢复或删除单份草稿，也可确认后删除当前项目的全部草稿。恢复 Git 审查草稿时会重新验证改动状态；过期时不会沿用旧范围。`Ctrl+N` 确认后清空编辑区，保留已保存的草稿。关闭窗口不会自动保存。
+**草稿**只在明确保存时创建。每次按 `Ctrl+S` 都会在 `~/.codex-triad/drafts/` 下按项目新建一份明文 JSON，包含文字、模式、关联路径、所选 Git 状态和保存时间。请勿填写密钥。编辑区会显示保存状态。`Ctrl+N` 确认后清空编辑区，保留已保存的草稿。关闭窗口时可以保存、放弃或取消关闭。
+
+用 `Ctrl+Shift+D` 打开**草稿箱**，按 `Ctrl+F` 搜索正文、协作模式或关联路径。预览只显示保存时的文字和路径。恢复时会重新核对文件和 Git 范围，失效后可选择只恢复文字和模式。`Esc` 先清空搜索，再关闭窗口。搜索时停用整批删除，清空搜索后可确认删除此窗口列出的全部草稿。其他窗口在此期间新建的草稿会保留。
+
+**模板库**按模板分别保留填写值，只在窗口打开期间有效。切换示例、本机模板或取消“编辑副本”后，原填写值会恢复；不同模板的同名字段不会混用。关闭时会提示尚未使用的填写值将被清空。保存或导出只包含模板定义，不包含填写值。填入任务时，若关闭会清空其他模板的填写值，会先提示确认；修改模板并移除已填写的字段，也会先确认。
 
 **项目设置**默认只检查本地文件。可离线填写模型 ID，也可点“读取模型列表”查询客户端。查询可能联网，不启动生成。它会为留空的职责寻找对应系列的稳定模型，并根据目录更新可选推理强度。列表无法证明账号有调用权限。点击“查看详情”可阅读当前磁盘配置的检查结果。
 
-点击“预览配置差异”核对 `.codex/config.toml`、角色文件、安装记录和 `AGENTS.md` 的变化。“确认写入项目”复用 CLI 安装器，保留已有用户值，拒绝接管同名文件。已有值与表单目标不一致时请检查 `WARNING`。预览后文件变化需重新核对。手动选择的模型会固定，已有自动分配在模型未改动时保留。切换页签会保留同一项目的表单，切换项目或重新读取会重置表单。
+修改后，角色行和并发上限会显示原值。点“还原此项”只撤销当前行的改动。切换页签会保留同一项目的表单。编辑目录时按 `Enter` 确认，按 `Esc` 恢复原目录。有未应用的设置时，切换项目需要确认。
 
-From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path or choose specific Git paths in staged, working-tree/untracked, or combined scope. The picker reads local status metadata, not patch contents; preview and launch revalidate the selection. It does not upload diffs automatically. Selecting a change set switches to read-only Review. Preview with `Ctrl+P` and launch with `Ctrl+Enter`. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project; the draft manager can remove one draft or all drafts for the current project after confirmation. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
+点击“预览配置差异”核对 `.codex/config.toml`、角色文件、安装记录和 `AGENTS.md` 的变化。“确认写入项目”复用 CLI 安装器，保留已有用户值，拒绝接管同名文件。已有值与表单目标不一致时请检查 `WARNING`。预览后文件变化需重新核对。手动选择的模型会固定，已有自动分配在模型未改动时保留。
 
-The [README screenshot](workbench.jpg) was captured on Windows with Python 3.13.5 and Tk 8.6 on December 13, 2026, using the local workbench revision based on `7757eec`. It shows a disposable `workspace/paperplane` project with offline `Settings()` values, a sample CSV preview task, two file references and Team mode. The image was cropped and resized. No Codex generation was started.
+From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path or choose specific Git paths in staged, working-tree/untracked, or combined scope. The picker reads local status metadata and keeps selections separate for each scope while open. Refresh keeps only entries with matching paths and status and flags any dropped selections. Press `Enter` in the list to confirm. Preview and launch revalidate the selection. It does not upload diffs automatically. Selecting a change set switches to read-only Review. Preview with `Ctrl+P` and launch with `Ctrl+Enter`. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project; the draft manager can remove one draft or all drafts for the current project after confirmation. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
+
+Use `Tab` and `Shift+Tab` to move between highlighted fields. Press `Ctrl+Shift+C` while the task editor has focus to copy the complete prompt; `Ctrl+P` opens a preview that can also be copied with that shortcut. A stale preview stays open for review and cannot overwrite the clipboard. Open Drafts with `Ctrl+Shift+D`, then use `Ctrl+F` to search saved text, modes and paths. Press `Esc` to clear the filter. Bulk deletion is disabled while filtering and only affects drafts listed when the window opened. Template fills are isolated per template and kept only while the window is open; switching templates or cancelling a definition edit restores them. Closing warns before clearing unused values. Saved and exported templates contain definitions, never fill values. Applying one of several filled templates warns if that will clear the others; removing a field with a pending fill also requires confirmation. Project settings shows previous values and lets you revert each role or the concurrency limit separately. Confirm a project switch with `Enter` or restore the original directory with `Esc` when edits are pending.
+
+The [README screenshot](workbench.jpg) shows the Windows client area of the local `0.2.0a7` preview at 1240 × 794 on December 14, 2026, using Python 3.14.6 and Tk 8.6. It uses a disposable `workspace/paperplane` project, offline `Settings()` values, a saved sample CSV task, two file references and Team mode. No Codex generation was started.
 
 ## Prerequisites
 

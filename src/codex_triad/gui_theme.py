@@ -84,13 +84,14 @@ def style_controls(root):
     root.option_add("*TCombobox*Listbox.foreground", p.ink)
     root.option_add("*TCombobox*Listbox.selectBackground", p.tint)
     root.option_add("*TCombobox*Listbox.selectForeground", p.accent)
-    style.configure("Treeview", rowheight=36, fieldbackground=p.surface)
+    style.configure("Treeview", rowheight=36, fieldbackground=p.surface, background=p.surface, foreground=p.ink)
     style.configure("Treeview.Heading", background=p.bg, foreground=p.muted, padding=8)
     style.map("Treeview", background=[("selected", p.tint)], foreground=[("selected", p.accent)])
     style.map("Treeview.Heading", background=[("active", p.hover)])
-    style.configure("Vertical.TScrollbar", arrowsize=12, background=p.line, bordercolor=p.bg,
-                    troughcolor=p.bg, lightcolor=p.line, darkcolor=p.line)
-    style.map("Vertical.TScrollbar", background=[("active", p.muted)])
+    for name in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+        style.configure(name, arrowsize=12, background=p.line, bordercolor=p.bg,
+                        troughcolor=p.bg, lightcolor=p.line, darkcolor=p.line)
+        style.map(name, background=[("active", p.muted)])
 
 
 def switch_palette(root, palette):

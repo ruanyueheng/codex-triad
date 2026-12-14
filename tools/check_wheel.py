@@ -8,7 +8,7 @@ import venv
 import zipfile
 from pathlib import Path
 
-GUI_RESOURCES = ("gui.py", "gui_widgets.py", "gui_theme.py", "gui_settings.py", "gui_report.py",
+GUI_RESOURCES = ("gui.py", "gui_widgets.py", "gui_theme.py", "gui_settings.py", "gui_report.py", "gui_drafts.py",
                  "gui_templates.py", "task_templates.py", "git_status.py", "workbench.py",
                  "assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png")
 

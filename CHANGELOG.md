@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep task-template fills isolated per template for the current window, restore them after navigation or cancelled edits, confirm discard on close/apply, and never include fill values in saved or exported definitions.
+- Preserve each Git picker scope while the dialog is open; refresh retains exact path/status matches and flags stale entries, with counts, Return-to-confirm, scrollable long paths and reliable selection/error feedback in compact dialogs.
+- Scope `Ctrl+Shift+C` to the task editor so using the shortcut elsewhere in the workbench cannot copy or replace the active clipboard unexpectedly. Regression-test direct and preview copy, including stale-preview refusal.
+- Add a searchable draft browser with full previews, a live save indicator, clickable template fields and per-role settings resets. Keep unsaved settings safe after the project-path typing timer expires.
+- Build and test a standalone Windows x64 EXE alongside the portable ZIP, with bundled notices and SHA-256 checksums for each.
 - Separate the observed root-turn outcome from collaboration evidence in the GUI, without weakening strict offline evidence verification.
 - Add a local Git change picker for staged, working-tree/untracked, and combined scopes. Bind path/status snapshots, show renames and deletions, revalidate before prompt creation, and keep review read-only without uploading diffs.
 - Add confirmed per-project bulk draft deletion and preserve validated Git selections in local drafts. Clarify that opening a Codex terminal is not evidence that its task completed.

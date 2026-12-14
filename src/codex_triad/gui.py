@@ -11,11 +11,12 @@ from tkinter import filedialog, messagebox, ttk
 from . import __version__
 from .checker import diagnose
 from .git_status import GitStatusError, GIT_SCOPES, SCOPE_LABELS, select_changes
+from .gui_drafts import DraftWindow
 from .gui_report import open_report
 from .gui_settings import SettingsPage
 from .gui_templates import TemplateWindow
 from .gui_theme import DARK, LIGHT, load_appearance, save_appearance, style_controls, switch_palette
-from .gui_widgets import Art, Button, Panel, dialog, face, label, line, reader, rounded, row
+from .gui_widgets import Art, Button, Panel, dialog, face, label, line, path_list, reader, rounded, row
 from .storage import InstallationError
 from .workbench import Drafts, PLACEHOLDERS, ROLES, TEMPLATES, Task
 from .workflow import WorkflowError, codex_command, project_files, project_models
@@ -28,6 +29,7 @@ MODES = {
     "review": ("只做审查", "仅分析，不改动", ("汇总问题", "按需核查", "按需评审")),
 }
 ERRORS = (OSError, ValueError, InstallationError, RuntimeError)
+LICENSES = Path(__file__).resolve().with_name("licenses")
 
 
 class ModeCard(tk.Canvas):
@@ -102,6 +104,7 @@ class TaskWindow:
         self.cards, self.roles, self.model_vars = {}, {}, {}
         self.last_project = None
         self.refresh_id = None
+        self.path_pending = False
         self.page = "tasks"
         self.navigation()
         self.body = row(root)
@@ -135,9 +138,11 @@ class TaskWindow:
         self.select_mode("auto")
         self.refresh_project()
         self.task.focus_set()
-        for key, command in (("Return", self.launch), ("s", self.save), ("p", self.preview), ("n", self.clear)):
+        for key, command in (("Return", self.launch), ("s", self.save), ("p", self.preview),
+                             ("Shift-C", self.copy), ("n", self.clear)):
             callback = self.shortcut(command)
-            root.bind(f"<Control-{key}>", callback)
+            if key != "Shift-C":
+                root.bind(f"<Control-{key}>", callback)
             self.task.bind(f"<Control-{key}>", callback)
         for key, command in (("<Control-t>", self.templates), ("<Control-o>", self.browse),
                              ("<Control-1>", lambda: self.show("tasks")), ("<Control-2>", lambda: self.show("settings")),
@@ -252,6 +257,7 @@ class TaskWindow:
         switch_palette(self.root, DARK if self.palette is LIGHT else LIGHT)
         self.art.load(self.root)
         self.theme_caption()
+        self.style_fields()
         for card in self.cards.values():
             card.draw()
         try:
@@ -265,13 +271,35 @@ class TaskWindow:
         label(sheet, "键盘快捷键", size=21, bold=True).pack(anchor="w", padx=25, pady=(21, 14))
         for action, key in (("任务工作台 / 项目设置", "Ctrl + 1  /  Ctrl + 2"), ("切换项目目录", "Ctrl + O"),
                             ("模板库", "Ctrl + T"), ("草稿箱", "Ctrl + Shift + D"), ("清空当前任务", "Ctrl + N"),
-                            ("保存草稿", "Ctrl + S"), ("下一个模板填写项", "Tab"), ("预览指令", "Ctrl + P"),
-                            ("在 Codex 中启动", "Ctrl + Enter"), ("快捷键 / 关闭对话框", "F1  /  Esc")):
+                            ("保存草稿", "Ctrl + S"), ("搜索草稿", "Ctrl + F"),
+                            ("下一个 / 上一个填写项", "Tab  /  Shift + Tab"), ("预览指令", "Ctrl + P"),
+                            ("复制指令", "Ctrl + Shift + C"), ("在 Codex 中启动", "Ctrl + Enter"),
+                            ("快捷键 / 关闭对话框", "F1  /  Esc")):
+            if key == "Ctrl + Enter" and not self.has_cli:
+                continue
             lane = row(sheet)
             lane.pack(fill="x", padx=26, expand=True)
             label(lane, action).pack(side="left")
             label(lane, key, color=self.palette.accent, bold=True, size=13).pack(side="right")
-        Button(sheet, "关闭", sheet.destroy, height=36).pack(anchor="e", padx=24, pady=18)
+        footer = row(sheet)
+        footer.pack(fill="x", padx=24, pady=18)
+        if (LICENSES / "Codex-Triad.txt").is_file():
+            def notices():
+                try:
+                    content = "\n\n".join(f"{path.stem}\n\n{path.read_text(encoding='utf-8-sig', errors='replace')}"
+                                          for path in sorted(LICENSES.glob("*.txt")))
+                except OSError as exc:
+                    messagebox.showerror("许可说明", str(exc), parent=sheet)
+                    return
+                sheet.destroy()
+                window = dialog(self.root, "许可说明")
+                label(window, f"Codex Triad   v{__version__}    /    许可说明", size=18, bold=True).pack(
+                    anchor="w", padx=20, pady=16)
+                Button(window, "关闭", window.destroy, height=35).pack(side="bottom", anchor="e", padx=20, pady=12)
+                reader(window, content)
+
+            Button(footer, "许可说明", notices, style="link", height=36).pack(side="left")
+        Button(footer, "关闭", sheet.destroy, height=36).pack(side="right")
 
     def folder_bar(self):
         bar = Panel(self.left, height=48, width=1, radius=11)
@@ -292,12 +320,10 @@ class TaskWindow:
         def focus(event):
             bar.outline(self.palette.accent if event.type == tk.EventType.FocusIn else self.palette.line)
             self.path_placeholder()
-            if event.type == tk.EventType.FocusOut and self.refresh_id:
-                self.root.after_cancel(self.refresh_id)
-                self.refresh_id = self.root.after_idle(self.commit_path)
 
         self.path_entry.bind("<FocusIn>", focus)
         self.path_entry.bind("<FocusOut>", focus)
+        self.path_entry.bind("<FocusOut>", self.leave_path, add=True)
         self.path_entry.bind("<Return>", lambda e: self.commit_path())
         self.path_entry.bind("<Escape>", self.restore_path)
         self.path_entry.xview_moveto(1)
@@ -358,10 +384,14 @@ class TaskWindow:
         self.editor_title.pack(fill="x")
         self.editor_title.pack_propagate(False)
         label(self.editor_title, "任务描述", size=16, bold=True).pack(side="left")
+        self.field_button = Button(self.editor_title, "", self.tab_field, style="tint", size=12,
+                                   bold=True, height=27, width=114)
         self.clear_button = Button(self.editor_title, "清空任务", self.clear, style="normal", size=12,
                                    padding=9, height=28)
         self.count = label(self.editor_title, "0 字", color=self.palette.muted, size=13)
         self.count.pack(side="right")
+        self.draft_state = label(self.editor_title, size=12)
+        self.draft_state.pack(side="right", padx=(0, 12))
         self.editor_box = Panel(parent, width=1, height=1, radius=14)
         self.editor_box.pack(fill="both", expand=True)
         box = self.editor_box.inner
@@ -396,7 +426,12 @@ class TaskWindow:
         self.task.bind("<<Modified>>", self.edited)
         self.task.bind("<FocusIn>", lambda e: self.editor_box.outline(self.palette.focus))
         self.task.bind("<FocusOut>", lambda e: self.editor_box.outline(self.palette.line))
+        self.style_fields()
+        self.task.bind("<Button-1>", self.pick_field)
         self.task.bind("<Tab>", self.tab_field)
+        self.task.bind("<Shift-Tab>", lambda e: self.tab_field(back=True))
+        if self.root.tk.call("tk", "windowingsystem") == "x11":
+            self.task.bind("<ISO_Left_Tab>", lambda e: self.tab_field(back=True))
         self.template_bar = row(parent)
         self.template_bar.pack(fill="x")
         label(self.template_bar, "快捷模板", size=13, color=self.palette.muted).pack(side="left", padx=(0, 3))
@@ -430,13 +465,13 @@ class TaskWindow:
             self.copy_button.pack(side="left", padx=10)
         else:
             self.start_button.pack_forget()
-            self.copy_button.set(style="primary", icon=self.art["launch"], text="复制指令")
+            self.copy_button.set(style="primary", icon=self.art["copy_on"])
             self.copy_button.configure(width=168)
             self.copy_button.pack(side="right")
 
     def notify(self, text="", *, error=False):
         hint = ("Ctrl + Enter 启动新会话，执行任务可能消耗模型额度。" if self.has_cli else
-                "可复制指令到已有对话。安装 Codex CLI 后重启工作台即可直接启动。")
+                "Ctrl + Shift + C 复制指令，可粘贴到已有对话。")
         self.status.set(text or hint)
         self.message.configure(fg=self.palette.red if error else self.palette.accent if text else self.palette.muted)
 
@@ -447,6 +482,8 @@ class TaskWindow:
         project = Path(value).expanduser().resolve()
         if not project.is_dir():
             raise WorkflowError("找不到这个项目目录，请重新选择。")
+        if self.path_pending and project != self.last_project and self.settings.changed():
+            raise WorkflowError("请先按 Enter 确认切换项目，或按 Esc 恢复原目录。")
         return project
 
     def browse(self):
@@ -460,24 +497,43 @@ class TaskWindow:
     def restore_path(self, event=None):
         self.project.set(str(self.last_project or ""))
         self.refresh_project(keep_form=True)
+        if self.page == "tasks" and not (self.files or self.git_changes):
+            self.notify("已恢复原目录。")
         return "break"
 
-    def commit_path(self):
-        # Never discard edits on the debounce timer while the path is still being typed.
+    def cancel_path_timer(self):
         if self.refresh_id:
             self.root.after_cancel(self.refresh_id)
             self.refresh_id = None
-        if self.settings.changed() and not self.settings.is_current(self.settings.assignment):
-            if not messagebox.askyesno("切换项目", "切换项目会放弃当前未应用的模型设置。继续吗？",
-                                      default="no", parent=self.root):
+
+    def leave_path(self, event=None):
+        if self.path_pending:
+            self.cancel_path_timer()
+            self.refresh_id = self.root.after_idle(self.commit_path)
+
+    def commit_path(self):
+        self.cancel_path_timer()
+        # A confirmation dialog can itself move focus out of the path field.
+        self.path_pending = False
+        if self.settings.changed():
+            try:
+                target = self.current_project()
+            except ERRORS as exc:
+                self.restore_path()
+                self.notify(f"{exc} 已保留原项目及未应用的设置。", error=True)
+                return "break"
+            if target != self.last_project and not messagebox.askyesno(
+                    "切换项目", f"切换到 {target} 会放弃当前未应用的模型设置。继续吗？",
+                    default="no", parent=self.root):
                 return self.restore_path()
         self.refresh_project(keep_form=True)
         return "break"
 
     def project_changed(self, *_):
         self.path_placeholder()
-        if self.refresh_id:
-            self.root.after_cancel(self.refresh_id)
+        self.path_pending = True
+        self.update_draft_state()
+        self.cancel_path_timer()
         self.refresh_id = self.root.after(320, self.check_path)
 
     def check_path(self):
@@ -488,9 +544,8 @@ class TaskWindow:
         self.commit_path()
 
     def refresh_project(self, *, keep_form=False):
-        if self.refresh_id:
-            self.root.after_cancel(self.refresh_id)
-            self.refresh_id = None
+        self.cancel_path_timer()
+        self.path_pending = False
         self.checks = []
         project = None
         try:
@@ -515,6 +570,7 @@ class TaskWindow:
         if self.last_project != project:
             self.settings.assignment = None
         self.last_project = project
+        self.update_draft_state()
         for role, value in models.items():
             self.model_vars[role].set(value)
         self.health.configure(text=title)
@@ -526,6 +582,8 @@ class TaskWindow:
             self.notify("项目已切换，请重新选择 Git 改动范围或切回原项目。", error=True)
         elif self.files and self.file_project != project:
             self.notify("项目已切换，请移除原项目关联文件或切回原项目。", error=True)
+        elif keep_form:
+            self.notify()
 
     def sidebar_action(self):
         if self.page == "tasks":
@@ -563,18 +621,20 @@ class TaskWindow:
 
     def select_mode(self, mode):
         self.mode.set(mode)
+        self.update_draft_state()
         for card in self.cards.values():
             card.draw()
         name, _, jobs = MODES[mode]
         self.mode_badge.configure(text=name)
         for role, job in zip(ROLES, jobs):
             self.roles[role].configure(text=job)
+        review_hint = "新会话启用只读沙箱" if self.has_cli else "复制指令不改变对话权限"
         self.mode_hint.configure(text={"auto": "根据任务复杂度决定是否委派", "quick": "由主协调直接实现并验证",
-                                      "team": "请求分工，实际委派取决于客户端", "review": "新会话启用只读沙箱"}[mode])
+                                      "team": "请求分工，实际委派取决于客户端", "review": review_hint}[mode])
         if self.git_changes and mode != "review":
             self.notify("已选择 Git 改动范围，只能用于只读审查。请切回只做审查，或清除 Git 范围。", error=True)
         else:
-            self.notify("启动可能消耗额度。复制指令不会改变已有对话的权限。" if mode == "review" else "")
+            self.notify("启动可能消耗额度。复制指令不会改变已有对话的权限。" if mode == "review" and self.has_cli else "")
 
     def edited(self, event=None):
         if not self.task.edit_modified():
@@ -582,13 +642,20 @@ class TaskWindow:
         self.task.edit_modified(False)
         text = self.task.get("1.0", "end-1c")
         self.count.configure(text=f"{len(text)} 字")
+        self.update_draft_state(text)
+        self.task.tag_remove("field", "1.0", "end")
+        fields = self.field_ranges(text)
+        if fields:
+            for start, end in fields:
+                self.task.tag_add("field", start, end)
+            self.field_button.set(text=f"待填 {len(fields)} 项  ·  Tab")
+            self.field_button.pack(side="left", padx=(10, 0))
+        else:
+            self.field_button.pack_forget()
         if text:
             self.placeholder.place_forget()
-            if not self.clear_button.winfo_manager():
-                self.clear_button.pack(side="right", before=self.count, padx=(12, 0))
         else:
             self.placeholder.place(x=3, y=1)
-            self.clear_button.pack_forget()
 
     def clear(self):
         if (self.files or self.git_changes or self.task.get("1.0", "end-1c").strip()) and not messagebox.askyesno(
@@ -602,23 +669,49 @@ class TaskWindow:
         self.select_mode("auto")
         self.task.focus_set()
 
-    def tab_field(self, event=None):
+    def style_fields(self):
+        self.task.tag_configure("field", foreground=self.palette.accent, background=self.palette.tint)
+        self.task.tag_lower("field", "sel")
+
+    def field_ranges(self, text):
+        # Ask Tk for character indices so an emoji before a field doesn't offset the selection.
         fields = []
         for marker in PLACEHOLDERS:
-            pos = self.task.search(marker, "1.0", stopindex="end")
-            if pos:
-                fields.append((pos, marker))
-        if not fields:
-            self.task.tk_focusNext().focus_set()
-            return "break"
-        fields.sort(key=lambda f: tuple(map(int, f[0].split("."))))
-        pos, marker = next((f for f in fields if self.task.compare(f[0], ">=", "insert")), fields[0])
-        end = f"{pos}+{len(marker)}c"
+            if marker not in text:
+                continue
+            start = "1.0"
+            while pos := self.task.search(marker, start, stopindex="end"):
+                start = self.task.index(f"{pos}+{len(marker)}c")
+                fields.append((pos, start))
+        return sorted(fields, key=lambda pair: tuple(map(int, pair[0].split("."))))
+
+    def select_field(self, pos, end):
+        self.task.focus_set()
         self.task.tag_remove("sel", "1.0", "end")
         self.task.tag_add("sel", pos, end)
         self.task.mark_set("insert", end)
         self.task.see(pos)
         return "break"
+
+    def pick_field(self, event):
+        index = f"@{event.x},{event.y}"
+        if "field" in self.task.tag_names(index):
+            for pos, end in self.field_ranges(self.task.get("1.0", "end-1c")):
+                if self.task.compare(pos, "<=", index) and self.task.compare(index, "<", end):
+                    return self.select_field(pos, end)
+
+    def tab_field(self, event=None, *, back=False):
+        fields = self.field_ranges(self.task.get("1.0", "end-1c"))
+        if not fields:
+            target = self.task.tk_focusPrev() if back else self.task.tk_focusNext()
+            target.focus_set()
+            return "break"
+        if back:
+            anchor = "sel.first" if self.task.tag_ranges("sel") else "insert"
+            target = next((f for f in reversed(fields) if self.task.compare(f[0], "<", anchor)), fields[-1])
+        else:
+            target = next((f for f in fields if self.task.compare(f[0], ">=", "insert")), fields[0])
+        return self.select_field(*target)
 
     def templates(self, draft=None):
         return TemplateWindow(self, MODES, draft)
@@ -636,12 +729,13 @@ class TaskWindow:
         if any(field in text for field in PLACEHOLDERS):
             self.task.mark_set("insert", "1.0")
             self.tab_field()
-            self.notify("输入内容替换选中部分，按 Tab 跳到下一处。")
+            self.notify("点击高亮文字即可替换。按 Tab 前进，Shift + Tab 返回。")
 
     def set_git_changes(self, scope, changes, project):
         self.git_scope = scope if changes else None
         self.git_changes = tuple(changes)
         self.git_project = project if changes else None
+        self.update_draft_state()
         if changes:
             compact_scope = {"all": "全部", "staged": "暂存", "working": "工作区"}[scope]
             self.git_button.set(text=f"{len(changes)} 项{compact_scope}")
@@ -656,8 +750,13 @@ class TaskWindow:
             self.notify(str(exc), error=True)
             return
         sheet = dialog(self.root, "选择 Git 改动", 700, 500)
-        label(sheet, "选择本次审查的改动", size=20, bold=True).pack(anchor="w", padx=23, pady=(21, 7))
-        label(sheet, str(project), size=12, color=self.palette.muted, wraplength=640).pack(anchor="w", padx=23)
+        header = row(sheet)
+        header.pack(fill="x", padx=23, pady=(18, 6))
+        label(header, image=self.art["git"]).pack(side="left", padx=(0, 8))
+        label(header, "选择本次审查的改动", size=20, bold=True).pack(side="left")
+        count = label(header, size=13, color=self.palette.accent, bold=True)
+        count.pack(side="right")
+        label(sheet, str(project), size=12, color=self.palette.muted, wraplength=490).pack(anchor="w", padx=23)
         controls = row(sheet)
         controls.pack(fill="x", padx=23, pady=(17, 8))
         label(controls, "审查范围", size=13).pack(side="left", padx=(0, 8))
@@ -666,52 +765,80 @@ class TaskWindow:
         scope_box = ttk.Combobox(controls, textvariable=scope_var, values=tuple(scope_names),
                                  state="readonly", width=24)
         scope_box.pack(side="left")
-        entries = []
-        listing = tk.Listbox(sheet, selectmode="extended", exportselection=False, bg=self.palette.bg, fg=self.palette.ink,
-                             font=face(13, family="Consolas"), relief="flat", height=1,
-                             highlightthickness=0, selectbackground=self.palette.select, selectforeground=self.palette.ink)
-        listing.pack(fill="both", expand=True, padx=23, pady=6)
-        status = label(sheet, "", size=12, color=self.palette.muted, wraplength=640, justify="left")
-        status.pack(anchor="w", padx=23, pady=(3, 8))
+        listing = path_list(sheet, padx=23, pady=6)
+        status = label(sheet, size=12, color=self.palette.muted, wraplength=490, justify="left")
+        status.pack(anchor="w", padx=23, pady=(3, 10))
+        # Each scope has its own pending selection. A failed read must not erase it.
+        pending = {self.git_scope: set(self.git_changes)} if self.git_project == project else {}
+        loaded_scope = None
+        entries = ()
+
+        def update_selection(event=None):
+            selected = listing.curselection()
+            count.configure(text=f"已选 {len(selected)} / {len(entries)}")
+            if entries:
+                status.configure(text="仅在本机读取路径和状态，不上传 diff。启动前会再次核对。", fg=self.palette.muted)
+            return selected
 
         def refresh(*_):
-            nonlocal entries
-            selected_scope = scope_names.get(scope_var.get())
-            try:
-                entries = list(select_changes(project, selected_scope))
-            except (GitStatusError, OSError, RuntimeError) as exc:
-                entries = []
-                listing.delete(0, "end")
-                status.configure(text=str(exc), fg=self.palette.red)
-                return
+            nonlocal entries, loaded_scope
+            selected_scope = scope_names[scope_var.get()]
+            if loaded_scope is not None:
+                pending[loaded_scope] = {entries[i] for i in listing.curselection()}
+            same_scope = selected_scope == loaded_scope
+            if same_scope:
+                left, top = listing.xview()[0], listing.yview()[0]
             listing.delete(0, "end")
-            for change in entries:
-                listing.insert("end", change.display)
-            previous = set(self.git_changes) if self.git_scope == selected_scope and self.git_project == project else set()
+            try:
+                entries = select_changes(project, selected_scope)
+            except (GitStatusError, OSError, RuntimeError) as exc:
+                entries, loaded_scope = (), None
+                status.configure(text=str(exc), fg=self.palette.red)
+            else:
+                loaded_scope = selected_scope
+            all_button.set(enabled=bool(entries))
+            apply_button.set(enabled=bool(entries))
+            if loaded_scope is None:
+                update_selection()
+                return
+            previous = pending.get(loaded_scope, set())
+            if entries:
+                listing.insert("end", *(change.display for change in entries))
             for i, change in enumerate(entries):
                 if change in previous:
                     listing.selection_set(i)
-            if entries:
-                status.configure(text="只读取本机路径和状态；不会上传 diff。启动前会重新核对 Git 状态。", fg=self.palette.muted)
-            else:
+            selected = update_selection()
+            if selected:
+                listing.activate(selected[0])
+                listing.selection_anchor(selected[0])
+            if same_scope:
+                listing.xview_moveto(left)
+                listing.yview_moveto(top)
+            elif selected:
+                listing.see(selected[0])
+            dropped = len(previous) - len(selected)
+            if dropped:
+                status.configure(text=f"{dropped} 项路径或状态已变化，已取消选中。请重新核对。", fg=self.palette.amber)
+            elif not entries:
                 status.configure(text="当前范围没有可选改动。", fg=self.palette.muted)
 
         def select_all():
             listing.selection_set(0, "end")
+            update_selection()
 
         def clear_selection():
             self.set_git_changes(None, (), None)
             sheet.destroy()
             self.notify("已清除 Git 改动范围；普通任务和其他协作模式可继续使用。")
 
-        def apply_selection():
+        def apply_selection(event=None):
+            if not entries or loaded_scope != scope_names[scope_var.get()]:
+                return
             indexes = listing.curselection()
             if not indexes:
                 status.configure(text="请至少选择一项改动。", fg=self.palette.red)
                 return
-            selected_scope = scope_names.get(scope_var.get())
-            self.set_git_changes(selected_scope, tuple(entries[i] for i in indexes), project)
-            self.mode.set("review")
+            self.set_git_changes(loaded_scope, tuple(entries[i] for i in indexes), project)
             self.select_mode("review")
             if not self.task.get("1.0", "end-1c").strip():
                 self.task.insert("1.0", "审查所选 Git 改动，重点检查行为回归、错误处理和测试遗漏。请按影响排序，附文件位置及复现方法，不修改文件。")
@@ -719,21 +846,27 @@ class TaskWindow:
             sheet.destroy()
             self.notify("已绑定 Git 改动范围；只读审查将在启动前重新核对状态。文件内容不会由 Triad 自动上传。")
 
-        tools = row(sheet, self.palette.bg)
+        tools = row(sheet)
         tools.pack(fill="x", padx=23, pady=(0, 17))
-        Button(tools, "全选", select_all, height=36, size=13).pack(side="left")
+        all_button = Button(tools, "全选", select_all, height=36, size=13)
+        all_button.pack(side="left")
         Button(tools, "清除 Git 范围", clear_selection, height=36, size=12).pack(side="left", padx=6)
-        Button(tools, "关联所选并切换只读审查", apply_selection, style="primary", height=38,
-               size=13, bold=True).pack(side="right")
+        apply_button = Button(tools, "关联所选并切换只读审查", apply_selection, style="primary", height=38,
+                              size=13, bold=True)
+        apply_button.pack(side="right")
         Button(tools, "取消", sheet.destroy, height=36, size=13).pack(side="right", padx=8)
         Button(controls, "刷新", refresh, height=32, size=12).pack(side="left", padx=8)
         scope_box.bind("<<ComboboxSelected>>", refresh)
-        listing.bind("<Double-Button-1>", lambda e: apply_selection())
+        listing.bind("<<ListboxSelect>>", update_selection)
+        listing.bind("<Double-Button-1>", apply_selection)
+        listing.bind("<Return>", apply_selection)
         refresh()
+        listing.focus_set()
 
     def set_files(self, files, project):
         self.files = files
         self.file_project = project if files else None
+        self.update_draft_state()
         if files:
             text = f"{len(files)} 个文件"
             if len(files) == 1:
@@ -764,9 +897,7 @@ class TaskWindow:
         sheet = dialog(self.root, "关联文件", 570, 380)
         label(sheet, "关联文件", size=20, bold=True).pack(anchor="w", padx=22, pady=(20, 8))
         label(sheet, str(self.file_project), color=self.palette.muted, size=13, wraplength=515).pack(anchor="w", padx=22)
-        items = tk.Listbox(sheet, selectmode="extended", bg=self.palette.bg, fg=self.palette.ink, font=face(14),
-                           relief="flat", height=1, highlightthickness=0, selectbackground=self.palette.select, selectforeground=self.palette.ink)
-        items.pack(fill="both", expand=True, padx=22, pady=16)
+        items = path_list(sheet, padx=22, pady=16)
         items.insert("end", *self.files)
         items.selection_set(0)
 
@@ -778,13 +909,37 @@ class TaskWindow:
         Button(sheet, "移除选中关联", remove, style="danger").pack(side="left", padx=22, pady=(0, 18))
         Button(sheet, "完成", sheet.destroy, style="primary").pack(side="right", padx=22, pady=(0, 18))
 
-    def snapshot(self, project):
+    def snapshot(self, project, text=None):
         if self.files and self.file_project != project:
             raise WorkflowError("关联文件来自另一项目，请先移除关联或切回原项目。")
         if self.git_changes and self.git_project != project:
             raise WorkflowError("Git 改动来自另一项目，请重新选择审查范围。")
-        return Task(self.task.get("1.0", "end-1c"), self.mode.get(), self.files,
+        return Task(self.task.get("1.0", "end-1c") if text is None else text, self.mode.get(), self.files,
                     self.git_scope, self.git_changes)
+
+    def update_draft_state(self, text=None):
+        # No filesystem calls on the typing path. Only an explicit save creates a draft.
+        if text is None:
+            text = self.task.get("1.0", "end-1c")
+        if text or self.files or self.git_changes:
+            if not self.clear_button.winfo_manager():
+                self.clear_button.pack(side="right", before=self.count, padx=(12, 0))
+        else:
+            self.clear_button.pack_forget()
+        if not (text.strip() or self.files or self.git_changes):
+            self.draft_state.configure(text="")
+            return
+        saved = not self.path_pending and self.matches_draft(self.last_project, text)
+        self.draft_state.configure(text="草稿已保存" if saved else "未保存",
+                                   fg=self.palette.accent if saved else self.palette.muted)
+
+    def matches_draft(self, project, text):
+        if not self.saved_draft or project != self.saved_draft[0]:
+            return False
+        try:
+            return self.snapshot(project, text) == self.saved_draft[1]
+        except WorkflowError:
+            return False
 
     def save(self):
         try:
@@ -792,6 +947,7 @@ class TaskWindow:
             task = self.snapshot(project)
             name = Drafts(project).save(task)
             self.saved_draft = (project, task, name)
+            self.update_draft_state()
             self.notify("已保存到本机草稿箱。草稿按项目分开，以明文保存在用户目录。")
             return True
         except ERRORS as exc:
@@ -799,11 +955,11 @@ class TaskWindow:
             return False
 
     def unsaved_task(self):
-        if not (self.files or self.git_changes or self.task.get("1.0", "end-1c").strip()):
+        text = self.task.get("1.0", "end-1c")
+        if not (self.files or self.git_changes or text.strip()):
             return False
         try:
-            project = self.current_project()
-            return not self.saved_draft or self.saved_draft[:2] != (project, self.snapshot(project))
+            return not self.matches_draft(self.current_project(), text)
         except ERRORS:
             return True
 
@@ -834,97 +990,19 @@ class TaskWindow:
         except ERRORS as exc:
             self.notify(str(exc), error=True)
             return
-        sheet = dialog(self.root, "草稿箱", 760, 470)
-        sheet.minsize(705, 380)
-        label(sheet, f"草稿箱  /  {store.project.name}", size=20, bold=True).pack(anchor="w", padx=24, pady=(24, 6))
-        label(sheet, "仅显示此项目手动保存的本机草稿，保存在 ~/.codex-triad/drafts/。", color=self.palette.muted,
-              size=13).pack(anchor="w", padx=24, pady=(0, 16))
-        if not rows:
-            label(sheet, "还没有草稿。写好任务后按 Ctrl + S 保存。", color=self.palette.muted).pack(expand=True)
-            Button(sheet, "关闭", sheet.destroy).pack(pady=20)
-            return
-        table = ttk.Treeview(sheet, columns=("name", "mode", "time"), show="headings", height=1, selectmode="browse")
-        for key, name, width in (("name", "任务描述", 310), ("mode", "协作方式", 90), ("time", "保存时间", 140)):
-            table.column(key, width=width, anchor="w")
-            table.heading(key, text=name, anchor="w")
-        table.pack(fill="both", expand=True, padx=24)
-        for i, (saved, _, task) in enumerate(rows):
-            title = task.text.strip().splitlines()[0][:44] if task else "无法解析此草稿"
-            table.insert("", "end", iid=str(i), values=(title, MODES[task.mode][0] if task else "—", saved[:16]))
-        table.selection_set("0")
+        return DraftWindow(self, store, rows, MODES)
 
-        def choose(delete=False, as_template=False):
-            if not table.selection():
-                return
-            key = table.selection()[0]
-            _, name, task = rows[int(key)]
-            try:
-                if delete:
-                    if messagebox.askyesno("删除草稿", "确定从本机删除这份草稿吗？", parent=sheet):
-                        store.remove(name)
-                        if self.saved_draft and self.saved_draft[2] == name:
-                            self.saved_draft = None
-                        table.delete(key)
-                        if table.get_children():
-                            table.selection_set(table.get_children()[0])
-                        else:
-                            sheet.destroy()
-                    return
-                if task is None:
-                    raise WorkflowError("无法打开损坏的草稿。")
-                if self.current_project() != store.project:
-                    raise WorkflowError("当前项目已切换，请重新打开草稿箱。")
-                if as_template:
-                    sheet.destroy()
-                    self.templates(task)
-                    return
-                try:
-                    task = store.restore(task)
-                except ERRORS:
-                    if not messagebox.askyesno("关联内容已失效",
-                            "无法验证关联文件或 Git 改动范围。只恢复文字和协作方式吗？", parent=sheet):
-                        return
-                    task = Task(task.text, task.mode)
-                if (self.files or self.git_changes or self.task.get("1.0", "end-1c").strip()) and not messagebox.askyesno(
-                        "恢复草稿", "用草稿替换当前任务、文件关联和 Git 审查范围吗？", parent=sheet):
-                    return
-                sheet.destroy()
-                self.show("tasks")
-                self.task.delete("1.0", "end")
-                self.task.insert("1.0", task.text)
-                self.task.edit_reset()
-                self.set_files(task.files, store.project)
-                self.set_git_changes(task.git_scope, task.git_changes, store.project)
-                self.saved_draft = (store.project, rows[int(key)][2], name)
-                self.select_mode(task.mode)
-                self.task.focus_set()
-                self.notify("已恢复草稿，请确认内容后再启动。")
-            except ERRORS as exc:
-                messagebox.showerror("草稿箱", str(exc), parent=sheet)
-
-        buttons = row(sheet)
-        buttons.pack(fill="x", padx=24, pady=18)
-
-        def remove_all():
-            if not messagebox.askyesno("删除此项目草稿",
-                    f"确定永久删除此项目的全部 {len(table.get_children())} 份本机草稿吗？此操作不可撤销。", parent=sheet):
-                return
-            try:
-                count = store.remove_all()
-                if self.saved_draft and self.saved_draft[0] == store.project:
-                    self.saved_draft = None
-            except ERRORS as exc:
-                messagebox.showerror("草稿箱", str(exc), parent=sheet)
-                return
-            sheet.destroy()
-            self.notify(f"已删除此项目的 {count} 份本机草稿。")
-
-        Button(buttons, "删除此项目全部草稿", remove_all, style="danger", size=12).pack(side="left")
-        Button(buttons, "删除选中草稿", lambda: choose(True), style="flat", size=12).pack(side="left", padx=7)
-        Button(buttons, "恢复草稿", choose, style="primary").pack(side="right")
-        Button(buttons, "转为模板", lambda: choose(as_template=True), style="tint").pack(side="right", padx=(10, 0))
-        Button(buttons, "取消", sheet.destroy).pack(side="right", padx=10)
-        table.bind("<Double-1>", lambda e: choose() if table.identify_row(e.y) else None)
+    def restore_draft(self, task, source):
+        self.show("tasks")
+        self.task.delete("1.0", "end")
+        self.task.insert("1.0", task.text)
+        self.task.edit_reset()
+        self.set_files(task.files, source[0])
+        self.set_git_changes(task.git_scope, task.git_changes, source[0])
+        self.saved_draft = source
+        self.select_mode(task.mode)
+        self.task.focus_set()
+        self.notify("已恢复草稿，请确认内容后再启动。")
 
     def prompt(self):
         project = self.current_project()
@@ -951,16 +1029,36 @@ class TaskWindow:
             self.notify(str(exc), error=True)
             return
         sheet = dialog(self.root, "预览指令", 800, 590)
-        label(sheet, "预览指令", size=21, bold=True).pack(anchor="w", padx=22, pady=(20, 8))
-        git_count = len(self.git_changes)
-        git_scope = SCOPE_LABELS.get(self.git_scope, "")
-        label(sheet, f"{MODES[self.mode.get()][0]}    /    {len(self.files)} 个关联文件    /    "
-              f"{git_count} 项{git_scope}改动    /    {len(prompt)} 字",
-              color=self.palette.muted).pack(anchor="w", padx=22, pady=(0, 16))
+        top = row(sheet)
+        top.pack(fill="x", padx=22, pady=(16, 8))
+        mode = self.mode.get()
+        label(top, image=self.art[mode]).pack(side="left", padx=(0, 9))
+        label(top, "预览指令", size=21, bold=True).pack(side="left")
+        label(top, MODES[mode][0], color=self.palette.accent, bold=True, size=13).pack(side="left", padx=14)
+        label(top, f"{len(prompt)} 字", color=self.palette.muted, size=13).pack(side="right")
+        details = ["指令将包含下方完整内容"]
+        if self.files:
+            details.append(f"{len(self.files)} 个关联文件")
+        if self.git_changes:
+            details.append(f"Git · {SCOPE_LABELS[self.git_scope]} {len(self.git_changes)} 项")
+        label(sheet, "    /    ".join(details), color=self.palette.muted, size=13).pack(anchor="w", padx=22, pady=(0, 14))
         tools = row(sheet)
         tools.pack(side="bottom", fill="x", padx=22, pady=15)
-        Button(tools, "复制指令", lambda: self.copy(prompt) and sheet.destroy(), style="primary").pack(side="right")
+        hint = label(tools, "复制不会改变已有对话的权限。" if mode == "review" else "Ctrl + Shift + C 复制完整指令",
+                     color=self.palette.muted, size=12, justify="left")
+
+        def copy_preview(event=None):
+            if self.copy(prompt):
+                sheet.destroy()
+            else:
+                hint.configure(text=self.status.get(), fg=self.palette.red)
+            return "break"
+
+        sheet.bind("<Control-Shift-C>", copy_preview)
+        Button(tools, "复制指令", copy_preview, icon=self.art["copy_on"], style="primary", bold=True).pack(side="right")
         Button(tools, "继续编辑", sheet.destroy).pack(side="right", padx=10)
+        hint.pack(side="left", fill="x", expand=True)
+        hint.bind("<Configure>", lambda event: hint.configure(wraplength=max(100, event.width-10)))
         reader(sheet, prompt)
 
     def launch(self):

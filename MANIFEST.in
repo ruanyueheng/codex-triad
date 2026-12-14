@@ -67,6 +67,7 @@ include src/codex_triad/checker.py
 include src/codex_triad/cli.py
 include src/codex_triad/evidence.py
 include src/codex_triad/gui.py
+include src/codex_triad/gui_drafts.py
 include src/codex_triad/gui_report.py
 include src/codex_triad/gui_settings.py
 include src/codex_triad/gui_templates.py

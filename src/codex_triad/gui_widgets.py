@@ -40,7 +40,7 @@ class Art:
         sheet = tk.PhotoImage(master=root, file=ASSETS / f"icons{suffix}.png")
         names = ("brand auto quick team review main worker advisor tasks settings folder save drafts attach "
                  "bug code search test eye copy arrow launch down file check tasks_on settings_on cli lock report "
-                 "git moon sun keys library next success info close")
+                 "git moon sun keys library next success info close copy_on")
         for i, name in enumerate(names.split()):
             size = 40 if i < 8 else 20
             x, y = 40 * i + (40 - size) // 2, (40 - size) // 2
@@ -222,6 +222,36 @@ def dialog(root, title, w=740, h=560):
     win.grab_set()
     win.focus_set()
     return win
+
+
+def path_list(parent, *, padx, pady):
+    """Keep full project-relative paths reachable even at the minimum dialog size."""
+    p = colors(parent)
+    area = row(parent, p.bg)
+    area.pack(fill="both", expand=True, padx=padx, pady=pady)
+    area.columnconfigure(0, weight=1)
+    area.rowconfigure(0, weight=1)
+    items = tk.Listbox(area, selectmode="extended", exportselection=False, bg=p.bg, fg=p.ink,
+                       font=face(14, family="Consolas"), relief="flat", width=1, height=1,
+                       highlightthickness=0, selectbackground=p.select, selectforeground=p.ink)
+    items.grid(row=0, column=0, sticky="nsew", padx=8, pady=7)
+
+    def scrollbar(orientation, command, y, x, sticky):
+        bar = ttk.Scrollbar(area, orient=orientation, command=command)
+        bar.grid(row=y, column=x, sticky=sticky)
+
+        def update(first, last):
+            bar.set(first, last)
+            if float(first) == 0 and float(last) == 1:
+                bar.grid_remove()
+            elif not bar.winfo_manager():
+                bar.grid()
+
+        return update
+
+    items.configure(xscrollcommand=scrollbar("horizontal", items.xview, 1, 0, "ew"),
+                    yscrollcommand=scrollbar("vertical", items.yview, 0, 1, "ns"))
+    return items
 
 
 def reader(parent, content, *, diff=False):

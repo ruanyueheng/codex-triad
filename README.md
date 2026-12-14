@@ -15,7 +15,9 @@ Codex Triad gives implementation, exploration and review their own roles. Choose
 
 ## Install
 
-Run this in your project:
+**Windows x64 desktop preview.** Open the standalone `codex-triad-<version>-windows-x64.exe` or fully extract the Windows ZIP and run `Codex Triad.exe`. Both include Python and Tk. You can edit tasks and copy prompts offline. Launching a session requires an installed, authenticated Codex CLI. [Build and usage guide](docs/GETTING_STARTED.md#graphical-task-workbench)
+
+To install the skill, run this in your project.
 
 ```bash
 npx skills add ruanyueheng/codex-triad --agent codex
@@ -25,7 +27,7 @@ This uses the [skills CLI](https://github.com/vercel-labs/skills) to install int
 
 ## Usage
 
-For a graphical task launcher:
+To open the workbench from the installed skill, run the following command.
 
 ```bash
 python .agents/skills/codex-triad/scripts/triad.py gui --project .
@@ -35,7 +37,9 @@ python .agents/skills/codex-triad/scripts/triad.py gui --project .
 
 Choose a project, write a task or fill out a template, then link files or select specific Git changes to review. The Git picker separates staged changes from unstaged/untracked changes, rechecks the selection before use, and never uploads diffs by itself. A selected change set switches to a read-only review. Switch between Auto, Quick, Team and Review to preview the division of work. Save a local draft with `Ctrl+S` or preview the prompt with `Ctrl+P`. Copy it to your clipboard or launch a new interactive Codex session. Execution uses your normal Codex allowance.
 
-**Project settings** checks local configuration and lets you choose models, reasoning efforts and a concurrency limit. Review the diff before confirming any changes to the selected project. You can also use the workbench without installing roles. Windows source users can double-click `scripts/triad_gui.pyw`. Python with Tk support is required for the GUI. See the [workbench guide and screenshot details](docs/GETTING_STARTED.md#graphical-task-workbench).
+Click a highlighted field to fill it in, or move between fields with `Tab` and `Shift+Tab`. Open Drafts with `Ctrl+Shift+D` to search saved text, modes and paths and preview a draft before restoring it.
+
+**Project settings** shows the original values for edited roles and the concurrency limit. Revert one row at a time or review the diff before applying changes. Windows source users can double-click `scripts/triad_gui.pyw` with a Tk-enabled Python installation. See the [workbench guide and screenshot details](docs/GETTING_STARTED.md#graphical-task-workbench).
 
 You can also configure the roles from a Codex chat in your project.
 

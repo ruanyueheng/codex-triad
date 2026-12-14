@@ -2,6 +2,13 @@
 
 This is an alpha preview. A passing static check, a successful model call, native role metadata and a provider-side identity proof are different kinds of evidence.
 
+## Desktop preview 0.2.0a7 — 2026-12-14
+
+- Windows 11 x64, Python 3.14.6 and Tk 8.6. All 184 unit/integration tests passed. GUI regressions verify `Ctrl+Shift+C` acts only from the task editor, copies from its preview, and leaves the clipboard untouched when the preview is stale. Git picker tests cover per-scope pending choices, refresh, changed path/status, read errors, disabled empty states and cancel-without-write. Other checks cover deferred directory changes, per-role resets, draft matching, filtered or concurrent draft deletion and read-only review. A disposable Git repository with 34 long Unicode paths was exercised in a native 540 × 380 dialog: horizontal/vertical scrolling, refresh position, scoped staged/worktree selection, `Enter` confirmation, stale-entry warnings, light/dark themes and linked-file removal. Main workbench checks also ran at 1240 × 794 and 920 × 620.
+- The template library was inspected in both themes at 750 × 520. Tests covered switching templates, returning from the editor, failed saves, confirmation before discarding filled fields, and keeping entered values out of saved and exported definitions.
+- PyInstaller 6.22.3 built a single executable and a folder ZIP. Each passed `--self-test` from a separate directory with a disposable profile and only Windows System32 on `PATH`. The test opens the task UI, checks highlighted fields, previews a temporary draft, reverts a model edit, checks template values after switching examples and returning from the editor, prepares a read-only prompt, reads bundled license files and validates the offline example. It leaves the selected project empty.
+- Both SHA-256 sidecars matched the local files. Each standalone copy also launched its own visible workbench from a Unicode path with a disposable profile and only Windows System32 on `PATH`; it exited normally without changing the synthetic project or placing extra files beside the EXE. This check did not run a paid task, publish a release or verify the new CI workflow on GitHub.
+
 ## Workbench review scope and evidence states — 2026-12-14
 
 - Windows / Python 3.14.6: 164 unit and GUI tests passed. New coverage exercises porcelain status columns, staged/unstaged/untracked selection, spaces and Unicode paths, rename/deletion entries, stale-status rejection, exact read-only prompt scope, draft round-tripping and bulk deletion, and separate root-turn/collaboration states.
