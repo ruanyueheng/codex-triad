@@ -52,7 +52,7 @@ def build_app(work, layout):
            "--paths", "src", "--icon", "tools/triad.ico", "--version-file", "version.txt",
            "--add-data", "src/codex_triad/assets:codex_triad/assets",
            "--add-data", "licenses:codex_triad/licenses",
-           "--add-data", f"evaluation/{EXAMPLE}:codex_triad/assets", "scripts/triad_gui.pyw"]
+           "--add-data", f"evaluation/{EXAMPLE}:codex_triad/examples", "scripts/triad_gui.pyw"]
     subprocess.run(cmd, cwd=work, check=True)
     return destination / (NAME + ".exe" if layout == "onefile" else NAME)
 
@@ -97,10 +97,14 @@ def main():
             f"Codex Triad {version}  |  Windows x64\n\n"
             "请先完整解压，保留 _internal 目录。双击 Codex Triad.exe，选择项目目录。\n"
             "也可以把项目文件夹拖到程序图标上。按 F1 查看快捷键和许可说明。\n"
+            "按 Ctrl+3 回放离线示例或对比配对 CSV。Ctrl+G 选择 Git 改动，Ctrl+R 预览只读审查。\n"
+            "主动启动审查可能消耗额度。仅保存勾选的发现作为修复草稿。私有 JSON 含线程 ID，请勿公开。\n"
             "编辑任务、预览和复制指令无需 Python 或 Codex CLI。启动新会话需要单独安装并登录 Codex CLI。\n"
             "草稿和模板只在明确保存时写入用户目录下的 .codex-triad 文件夹。\n\n"
             "Extract the entire folder. Keep _internal next to Codex Triad.exe. Open the EXE and choose a project,\n"
             "or drop a project folder on the EXE. Press F1 for shortcuts and licenses. The interface is in Chinese.\n"
+            "Ctrl+3 opens replay or paired CSV comparison. Ctrl+G scopes a Git review. Ctrl+R previews a monitored review.\n"
+            "Review runs can consume quota. Save selected findings as a draft. Keep evidence JSON private.\n"
             "Preparing prompts works offline. Launching sessions requires a separately installed, authenticated Codex CLI.\n",
             encoding="utf-8-sig")
         archive = work / (stem + ".zip")

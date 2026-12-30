@@ -6,17 +6,19 @@ from pathlib import Path
 import shutil
 import subprocess
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font, messagebox, ttk
 
 from . import __version__
 from .checker import diagnose
 from .git_status import GitStatusError, GIT_SCOPES, SCOPE_LABELS, select_changes
 from .gui_drafts import DraftWindow
-from .gui_report import open_report
+from .gui_report import example_panel, open_report
+from .gui_review import ReviewWindow
 from .gui_settings import SettingsPage
 from .gui_templates import TemplateWindow
 from .gui_theme import DARK, LIGHT, load_appearance, save_appearance, style_controls, switch_palette
-from .gui_widgets import Art, Button, Panel, dialog, face, label, line, path_list, reader, rounded, row
+from .gui_widgets import (Art, Button, Panel, auto_scrollbar, badge, dialog, face, label, line,
+                          path_list, reader, rounded, row)
 from .storage import InstallationError
 from .workbench import Drafts, PLACEHOLDERS, ROLES, TEMPLATES, Task
 from .workflow import WorkflowError, codex_command, project_files, project_models
@@ -63,17 +65,17 @@ class ModeCard(tk.Canvas):
         w, h = self.winfo_width(), self.winfo_height()
         focus = self.focus_get() == self
         p = self.app.palette
-        border = p.primary if selected else p.focus if self.hover or focus else p.line
-        rounded(self, w, h, 16, p.subtle if selected else p.surface, border, 2 if selected or focus else 1)
-        x, y = w - 22, 22
-        self.create_oval(x-8, y-8, x+8, y+8, fill=p.primary if selected else p.surface,
-                         outline=p.primary if selected else p.line, width=1)
-        if selected:
-            self.create_image(x, y, image=self.app.art["check"])
+        border = p.primary if selected else p.focus if focus else p.track if self.hover else p.line
+        fill = p.subtle if selected else p.surface
+        rounded(self, w, h, 12, fill, border, 2 if selected or focus else 1)
+        if selected or self.hover or focus:
+            self.create_image(w-22, 22, image=self.app.art["check" if selected else "radio"])
         title, subtitle, _ = MODES[self.mode]
-        self.create_image(12, 11 if h > 104 else 5, image=self.app.art[self.mode], anchor="nw")
-        self.create_text(13, h-42, anchor="w", text=title, font=face(15, True), fill=p.accent if selected else p.ink)
-        self.create_text(13, h-19, anchor="w", text=subtitle, font=face(12), fill=p.muted)
+        x = 15 if w >= 140 else 11
+        self.create_image(x-2, 10 if h > 104 else 5, image=self.app.art[self.mode], anchor="nw")
+        bottom = h - (20 if h > 104 else 17)
+        self.create_text(x, bottom-23, anchor="w", text=title, font=face(15, True), fill=p.accent if selected else p.ink)
+        self.create_text(x, bottom, anchor="w", text=subtitle, font=face(12), fill=p.muted)
 
 
 class TaskWindow:
@@ -102,6 +104,7 @@ class TaskWindow:
         self.git_changes = ()
         self.git_project = None
         self.cards, self.roles, self.model_vars = {}, {}, {}
+        self.role_icons, self.role_models = {}, {}
         self.last_project = None
         self.refresh_id = None
         self.path_pending = False
@@ -109,8 +112,8 @@ class TaskWindow:
         self.navigation()
         self.body = row(root)
         self.body.pack(fill="both", expand=True, padx=26, pady=(24, 0))
-        self.side = Panel(self.body, radius=20, width=306, height=1)
-        self.side.pack(side="right", fill="y", padx=(22, 0), pady=(0, 25))
+        self.preview_visible = True
+        self.side = Panel(self.body, radius=15, width=302, height=1)
         self.sidebar(self.side.inner)
         self.left = row(self.body)
         self.left.pack(side="left", fill="both", expand=True)
@@ -118,6 +121,9 @@ class TaskWindow:
         self.title_bar.pack(fill="x", pady=(0, 18))
         self.heading = label(self.title_bar, "新建任务", size=26, bold=True)
         self.heading.pack(side="left")
+        self.preview_toggle = Button(self.title_bar, "收起预览", self.toggle_preview, icon=self.art["collapse"],
+                                     height=32, size=13, padding=10, radius=8)
+        self.preview_toggle.pack(side="right", padx=(10, 0))
         try:
             codex_command()
             cli = "已找到 Codex CLI"
@@ -125,8 +131,9 @@ class TaskWindow:
         except WorkflowError:
             cli = "未找到 CLI，可复制指令"
             self.has_cli = False
-        label(self.title_bar, cli, size=13, color=self.palette.muted).pack(side="right")
-        label(self.title_bar, image=self.art["cli"]).pack(side="right", padx=7)
+        indicator = self.art["ready" if self.has_cli else "unavailable"]
+        label(self.title_bar, " " + cli, image=indicator, compound="left", color=self.palette.muted,
+              size=13).pack(side="right", padx=5)
         self.folder_bar()
         self.message = label(self.left, textvariable=self.status, size=12, color=self.palette.muted, justify="left")
         self.message.pack(side="bottom", anchor="w", pady=(10, 20), fill="x")
@@ -146,7 +153,10 @@ class TaskWindow:
             self.task.bind(f"<Control-{key}>", callback)
         for key, command in (("<Control-t>", self.templates), ("<Control-o>", self.browse),
                              ("<Control-1>", lambda: self.show("tasks")), ("<Control-2>", lambda: self.show("settings")),
-                             ("<Control-Shift-D>", self.drafts), ("<F1>", self.shortcuts)):
+                             ("<Control-3>", lambda: open_report(self)), ("<Control-g>", self.review_changes),
+                             ("<Control-r>", self.review),
+                             ("<Control-Shift-D>", self.drafts), ("<Control-Shift-I>", self.toggle_preview),
+                             ("<F1>", self.shortcuts)):
             callback = self.shortcut(command, any_page=True)
             root.bind(key, callback)
             self.task.bind(key, callback)
@@ -162,55 +172,82 @@ class TaskWindow:
                 return "break"
         return fire
 
+    def toggle_preview(self):
+        self.preview_visible = not self.preview_visible
+        if self.preview_visible:
+            self.preview_toggle.set(text="收起预览", icon=self.art["collapse"], style="normal")
+        else:
+            if self.root.focus_get() == self.manage:
+                self.preview_toggle.focus_set()
+            self.preview_toggle.set(text="展开预览", icon=self.art["expand"], style="tint")
+        self.resize()
+        if self.page == "tasks" and self.root.focus_get() == self.preview_toggle:
+            self.task.focus_set()
+
     def resize(self, event=None):
         if event and event.widget != self.root:
             return
         width, height = self.root.winfo_width(), self.root.winfo_height()
-        small, narrow, tight = height < 724, width < 1100, width < 1000
-        rail = 68 if narrow else 190
-        margin = 16 if tight else 24
-        side = 268 if tight else 300
-        self.message.configure(wraplength=max(460, width - rail - side - 3 * margin - 5))
-        if self.layout == (small, narrow, tight):
+        small, narrow, tight = height < 746, width < 1100, width < 1000
+        rail = 72 if narrow else 210
+        margin = 18 if tight else 26
+        side = 270 if tight else 302
+        reserved = side + margin if self.preview_visible else 0
+        self.message.configure(wraplength=max(460, width - rail - reserved - 2 * margin - 5))
+        layout = small, narrow, tight, self.preview_visible, height < 782
+        if self.layout == layout:
             return
-        self.layout = small, narrow, tight
+        self.layout = layout
         self.nav.configure(width=rail)
+        if self.example:
+            if narrow or height < 782:
+                self.example.pack_forget()
+            else:
+                self.example.pack(side="bottom", fill="x", padx=15, pady=(0, 18))
         for button in self.nav_items:
             button.hide_tip()
             button.icon_only = narrow
             button.draw()
-        for item in (self.brand_text, self.workspace_label, self.manage_label, self.version):
+        for item in (self.brand_text, self.workspace_label, self.manage_label):
             if narrow:
                 item.grid_remove()
             else:
                 item.grid()
+        if narrow or small:
+            self.version.grid_remove()
+        else:
+            self.version.grid()
         self.brand_icon.grid_configure(padx=(0, 0 if narrow else 9))
-        self.nav_links.pack_configure(padx=10 if narrow else 12)
-        self.nav_footer.pack_configure(padx=10 if narrow else 12)
+        self.nav_links.pack_configure(padx=13)
+        self.nav_footer.pack_configure(padx=13)
         self.body.pack_configure(padx=margin, pady=(14 if small else 25, 0))
         self.side.configure(width=side)
-        self.side.pack_configure(padx=(margin, 0), pady=(0, 15 if small else 24))
+        if self.preview_visible:
+            self.side.pack(before=self.left, side="right", fill="y", padx=(margin, 0), pady=(0, 15 if small else 24))
+        else:
+            self.side.pack_forget()
         self.health_hint.configure(wraplength=side-55)
         self.title_bar.pack_configure(pady=(0, 10 if small else 18))
-        self.mode_header.pack_configure(pady=(13, 8) if small else (24, 12))
-        self.actions.pack_configure(pady=(16 if small else 24, 0))
-        self.editor_title.pack_configure(pady=(12, 7) if small else (22, 10))
-        self.template_bar.pack_configure(pady=(8 if small else 12, 0))
-        self.message.pack_configure(pady=(8, 10) if small else (10, 20))
-        self.art_box.configure(height=149 if small else 170)
+        self.mode_header.pack_configure(pady=(16, 10) if small else (26, 14))
+        self.actions.pack_configure(pady=(14 if small else 26, 0))
+        self.editor_box.pack_configure(pady=(12 if small else 18, 0))
+        self.editor_title.pack_configure(pady=(4, 0) if small else (10, 2))
+        self.task.pack_configure(pady=(6 if small else 10, 0))
+        self.template_bar.pack_configure(pady=(9 if small else 14, 0))
+        self.message.pack_configure(pady=(8, 10) if small else (12, 20))
+        self.art_box.configure(height=182 if small else 202)
         for card in self.cards.values():
-            card.configure(height=99 if small else 116)
+            card.configure(height=96 if small else 112)
 
     def navigation(self):
-        self.nav = row(self.root, self.palette.nav, width=190)
+        self.nav = row(self.root, self.palette.nav, width=210)
         self.nav.pack(side="left", fill="y")
         self.nav.pack_propagate(False)
-        row(self.root, self.palette.line, width=1).pack(side="left", fill="y")
         brand = row(self.nav)
-        brand.pack(pady=(23, 29))
+        brand.pack(pady=(24, 30))
         self.brand_icon = label(brand, image=self.art["brand"])
         self.brand_icon.grid(row=0, column=0, padx=(0, 9))
-        self.brand_text = tk.Label(brand, text="Codex Triad", font=face(19, True, "Segoe UI"),
+        self.brand_text = tk.Label(brand, text="Codex Triad", font=face(20, True, "Segoe UI"),
                                    bg=self.palette.nav, fg=self.palette.ink, padx=0, bd=0)
         self.brand_text.grid(row=0, column=1)
         self.nav_links = row(self.nav)
@@ -222,29 +259,32 @@ class TaskWindow:
             area.columnconfigure(0, weight=1)
 
         def section(title, index):
-            caption = label(self.nav_links, title, size=12, color=self.palette.muted)
+            caption = label(self.nav_links, title, size=12, bold=True, color=self.palette.muted)
             caption.grid(row=index, column=0, sticky="w", padx=16, pady=(0, 7))
             return caption
 
-        def item(area, index, title, icon, command, active=False):
+        def item(area, index, title, icon, command, shortcut="", active=False):
             button = Button(area, title, command, icon=self.art[icon], style="active" if active else "nav",
-                            height=44, width=1, size=14)
+                            height=41, width=1, size=14, shortcut=shortcut)
             button.grid(row=index, column=0, sticky="ew", pady=2)
             self.nav_items.append(button)
             return button
 
         self.workspace_label = section("工作空间", 0)
-        self.tabs["tasks"] = item(self.nav_links, 1, "任务工作台", "tasks_on", lambda: self.show("tasks"), True)
-        self.library_button = item(self.nav_links, 2, "模板库", "library", self.templates)
-        item(self.nav_links, 3, "草稿箱", "drafts", self.drafts)
-        item(self.nav_links, 4, "协作复盘", "report", lambda: open_report(self))
-        row(self.nav_links, self.palette.line, height=1).grid(row=5, column=0, sticky="ew", padx=9, pady=18)
-        self.manage_label = section("管理", 6)
-        self.tabs["settings"] = item(self.nav_links, 7, "项目设置", "settings", lambda: self.show("settings"))
+        self.tabs["tasks"] = item(self.nav_links, 1, "任务工作台", "tasks", lambda: self.show("tasks"), "Ctrl+1", True)
+        item(self.nav_links, 2, "Git 审查", "git", self.review_changes, "Ctrl+G")
+        item(self.nav_links, 3, "审查与修复", "bug", self.review, "Ctrl+R")
+        self.library_button = item(self.nav_links, 4, "模板库", "library", self.templates, "Ctrl+T")
+        item(self.nav_links, 5, "草稿箱", "drafts", self.drafts, "Ctrl+Shift+D")
+        row(self.nav_links, self.palette.line, height=1).grid(row=6, column=0, sticky="ew", padx=9, pady=18)
+        self.manage_label = section("项目", 7)
+        self.tabs["settings"] = item(self.nav_links, 8, "项目设置", "settings", lambda: self.show("settings"), "Ctrl+2")
+        item(self.nav_links, 9, "协作复盘", "report", lambda: open_report(self), "Ctrl+3")
         self.appearance = item(self.nav_footer, 0, "深色模式", "moon", self.toggle_theme)
         self.theme_caption()
-        item(self.nav_footer, 1, "键盘快捷键", "keys", self.shortcuts)
-        self.version = label(self.nav_footer, f"Codex Triad   v{__version__}", size=12, color=self.palette.muted)
+        item(self.nav_footer, 1, "键盘快捷键", "keys", self.shortcuts, "F1")
+        self.example = example_panel(self.nav, self)
+        self.version = label(self.nav_footer, f"Codex Triad    v{__version__}", size=12, color=self.palette.muted)
         self.version.grid(row=2, column=0, sticky="w", padx=16, pady=(12, 0))
 
     def theme_caption(self):
@@ -266,12 +306,18 @@ class TaskWindow:
             self.notify("外观已切换，本机偏好无法保存。", error=True)
 
     def shortcuts(self):
-        sheet = dialog(self.root, "键盘快捷键", 496, 550)
-        sheet.minsize(420, 520)
-        label(sheet, "键盘快捷键", size=21, bold=True).pack(anchor="w", padx=25, pady=(21, 14))
+        sheet = dialog(self.root, "键盘快捷键", 496, 600)
+        sheet.minsize(420, 552)
+        head = row(sheet)
+        head.pack(fill="x", padx=25, pady=(21, 14))
+        label(head, image=self.art["keys"]).pack(side="left", padx=(0, 9))
+        label(head, "键盘快捷键", size=21, bold=True).pack(side="left")
+        line(sheet, padx=25, pady=(0, 10))
         for action, key in (("任务工作台 / 项目设置", "Ctrl + 1  /  Ctrl + 2"), ("切换项目目录", "Ctrl + O"),
+                            ("Git 审查 / 协作复盘", "Ctrl + G  /  Ctrl + 3"), ("审查与修复", "Ctrl + R"),
+                            ("展开 / 收起预览栏", "Ctrl + Shift + I"),
                             ("模板库", "Ctrl + T"), ("草稿箱", "Ctrl + Shift + D"), ("清空当前任务", "Ctrl + N"),
-                            ("保存草稿", "Ctrl + S"), ("搜索草稿", "Ctrl + F"),
+                            ("保存草稿", "Ctrl + S"), ("搜索草稿或 Git 路径", "Ctrl + F"),
                             ("下一个 / 上一个填写项", "Tab  /  Shift + Tab"), ("预览指令", "Ctrl + P"),
                             ("复制指令", "Ctrl + Shift + C"), ("在 Codex 中启动", "Ctrl + Enter"),
                             ("快捷键 / 关闭对话框", "F1  /  Esc")):
@@ -280,7 +326,8 @@ class TaskWindow:
             lane = row(sheet)
             lane.pack(fill="x", padx=26, expand=True)
             label(lane, action).pack(side="left")
-            label(lane, key, color=self.palette.accent, bold=True, size=13).pack(side="right")
+            shortcut, _ = badge(lane, key, fill=self.palette.bg, color=self.palette.ink, height=26, bold=True)
+            shortcut.pack(side="right")
         footer = row(sheet)
         footer.pack(fill="x", padx=24, pady=18)
         if (LICENSES / "Codex-Triad.txt").is_file():
@@ -302,23 +349,31 @@ class TaskWindow:
         Button(footer, "关闭", sheet.destroy, height=36).pack(side="right")
 
     def folder_bar(self):
-        bar = Panel(self.left, height=48, width=1, radius=11)
+        bar = Panel(self.left, height=50, width=1, radius=11)
         bar.pack(fill="x")
         box = bar.inner
         label(box, image=self.art["folder"]).pack(side="left", padx=(13, 8))
         label(box, "项目", size=13, bold=True).pack(side="left", padx=(0, 12))
         row(box, self.palette.line, width=1, height=16).pack(side="left", padx=(0, 12))
-        self.folder_button = Button(box, "切换目录", self.browse, style="link", size=13, height=33,
-                                    padding=10, bold=True)
-        self.folder_button.pack(side="right", padx=4)
-        self.path_entry = tk.Entry(box, textvariable=self.project, font=face(14, family="Segoe UI"),
-                                   fg=self.palette.ink, bg=self.palette.surface, insertbackground=self.palette.accent, bd=0, highlightthickness=0)
+        self.folder_button = Button(box, "切换目录", self.browse, style="link", size=13, height=32,
+                                    padding=13, bold=True)
+        self.folder_button.pack(side="right", padx=5)
+        self.path_font = font.Font(root=box, font=face(15, family="Segoe UI"))
+        self.path_entry = tk.Entry(box, textvariable=self.project, font=self.path_font, fg=self.palette.ink,
+                                   bg=self.palette.surface, insertbackground=self.palette.accent, bd=0, highlightthickness=0)
         self.path_entry.pack(side="left", fill="x", expand=True)
-        self.path_hint = label(self.path_entry, "选择或输入项目目录", size=13, color=self.palette.muted)
-        self.path_hint.bind("<Button-1>", lambda e: self.path_entry.focus_set())
+        self.path_hint = label(self.path_entry, cursor="xterm")
+
+        def edit_path(event):
+            self.path_entry.focus_set()
+            self.path_entry.icursor("end")
+            self.path_entry.xview_moveto(1)
+
+        self.path_hint.bind("<Button-1>", edit_path)
+        self.path_entry.bind("<Configure>", self.path_placeholder)
 
         def focus(event):
-            bar.outline(self.palette.accent if event.type == tk.EventType.FocusIn else self.palette.line)
+            bar.outline(self.palette.focus if event.type == tk.EventType.FocusIn else self.palette.line)
             self.path_placeholder()
 
         self.path_entry.bind("<FocusIn>", focus)
@@ -329,74 +384,115 @@ class TaskWindow:
         self.path_entry.xview_moveto(1)
         self.path_placeholder()
 
-    def path_placeholder(self):
-        empty = not self.project.get().strip()
-        if empty and self.path_entry.focus_get() != self.path_entry:
-            self.path_hint.place(x=0, rely=.5, anchor="w")
-        else:
+    def path_placeholder(self, event=None):
+        value = self.project.get().strip()
+        if event is None:
+            self.folder_button.set(text="切换目录" if value else "选择项目", style="link" if value else "primary")
+        width = self.path_entry.winfo_width() - 4
+        if self.path_entry.focus_get() == self.path_entry or (value and self.path_font.measure(value) <= width):
             self.path_hint.place_forget()
-        self.folder_button.set(text="选择项目" if empty else "切换目录", style="primary" if empty else "link")
+            return
+        if value:
+            # Only elide the display label. Editing, copying and project checks use the full path.
+            path = Path(value)
+            tail = path.name
+            prefix = path.anchor + "…" + os.sep
+            for part in reversed(path.parts[1:-1]):
+                candidate = part + os.sep + tail
+                if self.path_font.measure(prefix + candidate) > width:
+                    break
+                tail = candidate
+            caption = prefix + tail
+            if self.path_font.measure(caption) > width:
+                # A single folder name can itself be wider than the entry.
+                start, end = 0, len(value)
+                while start < end:
+                    mid = (start + end) // 2
+                    if self.path_font.measure("…" + value[mid:]) <= width:
+                        end = mid
+                    else:
+                        start = mid + 1
+                caption = "…" + value[start:]
+            self.path_hint.configure(text=caption, font=self.path_font, fg=self.palette.ink)
+        else:
+            self.path_hint.configure(text="选择或输入项目目录", font=face(13), fg=self.palette.muted)
+        self.path_hint.place(x=0, rely=.5, relwidth=1, relheight=1, anchor="w")
 
     def sidebar(self, parent):
         p = self.palette
         top = row(parent)
-        top.pack(fill="x", padx=15, pady=(15, 0))
-        self.preview_title = label(top, "协作预览", size=17, bold=True)
+        top.pack(fill="x", padx=16, pady=(15, 0))
+        self.preview_title = label(top, "协作预览", size=18, bold=True)
         self.preview_title.pack(side="left")
-        self.mode_badge = label(top, size=12, color=p.accent, bold=True)
-        self.mode_badge.configure(bg=p.tint, padx=9, pady=5)
-        self.mode_badge.pack(side="right")
-        self.art_box = row(parent, height=170)
+        mode, self.mode_badge = badge(top, MODES["auto"][0], bold=True, height=28)
+        mode.pack(side="right")
+        bottom = row(parent)
+        bottom.pack(side="bottom", fill="x", padx=16, pady=(12, 16))
+        line(bottom, pady=(0, 16))
+        status = row(bottom)
+        status.pack(fill="x", pady=(0, 6))
+        self.dot = label(status, "●", size=15, color=p.green)
+        self.dot.pack(side="left", padx=(0, 7))
+        self.health = label(status, size=14, bold=True)
+        self.health.pack(side="left")
+        self.health_hint = label(bottom, size=13, color=p.muted, wraplength=245, justify="left")
+        self.health_hint.pack(anchor="w", pady=(0, 16))
+        self.manage = Button(bottom, "配置团队模型", self.sidebar_action, end=self.art["arrow"], style="tint",
+                             height=42, bold=True)
+        self.manage.pack(fill="x")
+        self.art_box = row(parent, height=206)
         self.art_box.pack(fill="x", expand=True)
         self.art_box.pack_propagate(False)
-        label(self.art_box, image=self.art.team).place(relx=.5, rely=.5, anchor="center")
-        for role, title in ROLES.items():
+        self.illustration = label(self.art_box, image=self.art.team)
+        self.illustration.place(relx=.5, rely=.5, anchor="center")
+        for index, (role, title) in enumerate(ROLES.items()):
+            if index:
+                line(parent, padx=19)
             lane = row(parent)
-            lane.pack(fill="x", padx=15, pady=7, expand=True)
-            label(lane, image=self.art[role]).pack(side="left", padx=(0, 11))
+            lane.pack(fill="x", padx=16, pady=10, expand=True)
+            self.role_icons[role] = label(lane, image=self.art[role])
+            self.role_icons[role].pack(side="left", padx=(0, 12))
             info = row(lane)
             info.pack(fill="x", expand=True)
             head = row(info)
             head.pack(fill="x")
-            label(head, title, size=14, bold=True).pack(side="left")
+            label(head, title, size=15, bold=True).pack(side="left")
             hint = label(head, size=12, color=p.muted)
             hint.pack(side="right")
             self.roles[role] = hint
             self.model_vars[role] = tk.StringVar(self.root)
-            label(info, textvariable=self.model_vars[role], color=p.muted, size=13,
-                  width=1).pack(fill="x", pady=(3, 0))
-        line(parent, padx=15, pady=(12, 0))
-        bottom = row(parent)
-        bottom.pack(side="bottom", fill="x", padx=15, pady=(14, 15))
-        status = row(bottom)
-        status.pack(fill="x", pady=(0, 6))
-        self.dot = label(status, "●", size=12, color=p.accent)
-        self.dot.pack(side="left", padx=(0, 7))
-        self.health = label(status, size=14, bold=True)
-        self.health.pack(side="left")
-        self.health_hint = label(bottom, size=12, color=p.muted, wraplength=245, justify="left")
-        self.health_hint.pack(anchor="w", pady=(0, 15))
-        self.manage = Button(bottom, "配置团队模型", self.sidebar_action, end=self.art["arrow"], style="tint", height=40)
-        self.manage.pack(fill="x")
+            self.role_models[role] = label(info, textvariable=self.model_vars[role], color=p.muted, size=14, width=1)
+            self.role_models[role].pack(fill="x", pady=(4, 0))
+
+    def preview_roles(self):
+        solo = self.page == "tasks" and self.mode.get() == "quick"
+        self.illustration.configure(image=self.art.solo if solo else self.art.team)
+        for role in ("worker", "advisor"):
+            self.role_icons[role].configure(image=self.art[role + "_idle" if solo else role])
+            if solo:
+                self.role_models[role].pack_forget()
+            else:
+                self.role_models[role].pack(fill="x", pady=(4, 0))
 
     def editor(self, parent):
-        self.editor_title = row(parent, height=28)
-        self.editor_title.pack(fill="x")
+        self.editor_box = Panel(parent, width=1, height=1, radius=14)
+        self.editor_box.pack(fill="both", expand=True)
+        box = self.editor_box.inner
+        self.editor_title = row(box, height=28)
+        self.editor_title.pack(fill="x", padx=(14, 10))
         self.editor_title.pack_propagate(False)
         label(self.editor_title, "任务描述", size=16, bold=True).pack(side="left")
         self.field_button = Button(self.editor_title, "", self.tab_field, style="tint", size=12,
                                    bold=True, height=27, width=114)
-        self.clear_button = Button(self.editor_title, "清空任务", self.clear, style="normal", size=12,
+        self.clear_button = Button(self.editor_title, "清空任务", self.clear, style="flat", size=12,
                                    padding=9, height=28)
         self.count = label(self.editor_title, "0 字", color=self.palette.muted, size=13)
-        self.count.pack(side="right")
+        self.count.pack(side="right", padx=(0, 6))
         self.draft_state = label(self.editor_title, size=12)
         self.draft_state.pack(side="right", padx=(0, 12))
-        self.editor_box = Panel(parent, width=1, height=1, radius=14)
-        self.editor_box.pack(fill="both", expand=True)
-        box = self.editor_box.inner
         tools = row(box)
-        tools.pack(side="bottom", fill="x", padx=9, pady=(3, 5))
+        tools.pack(side="bottom", fill="x", padx=8, pady=(7, 6))
+        line(box, side="bottom", padx=14, pady=(4, 0))
         Button(tools, "Git 改动", self.review_changes, icon=self.art["git"], style="flat", size=13,
                height=31, padding=5).pack(side="left")
         Button(tools, "关联文件", self.attach, icon=self.art["attach"], style="flat", size=13,
@@ -407,20 +503,11 @@ class TaskWindow:
         Button(tools, "保存草稿", self.save, style="link", icon=self.art["save"],
                size=13, height=31, padding=7).pack(side="right")
         self.task = tk.Text(box, bd=0, highlightthickness=0, height=1, width=1, undo=True,
-                            wrap="word", bg=self.palette.surface, fg=self.palette.ink, insertbackground=self.palette.accent, spacing2=3,
-                            spacing3=4, font=face(16), selectbackground=self.palette.select, selectforeground=self.palette.ink)
-        scroll = ttk.Scrollbar(box, command=self.task.yview)
-
-        def show_scrollbar(first, last):
-            scroll.set(first, last)
-            if float(first) == 0 and float(last) == 1:
-                scroll.pack_forget()
-            elif not scroll.winfo_manager():
-                scroll.pack(side="right", before=self.task, fill="y", pady=(10, 0), padx=(0, 4))
-
-        self.task.configure(yscrollcommand=show_scrollbar)
-        self.task.pack(fill="both", expand=True, padx=15, pady=(13, 0))
-        self.placeholder = label(self.task, "描述你想完成的任务，或从下方选择模板…", color=self.palette.muted, size=15)
+                            wrap="word", bg=self.palette.surface, fg=self.palette.ink, insertbackground=self.palette.accent, spacing2=4,
+                            spacing3=5, font=face(16), selectbackground=self.palette.select, selectforeground=self.palette.ink)
+        self.task.pack(fill="both", expand=True, padx=13, pady=(10, 0))
+        auto_scrollbar(self.task)
+        self.placeholder = label(self.task, "描述你希望完成的任务，或选择下方模板…", color=self.palette.muted, size=15)
         self.placeholder.place(x=3, y=1)
         self.placeholder.bind("<Button-1>", lambda e: self.task.focus_set())
         self.task.bind("<<Modified>>", self.edited)
@@ -436,16 +523,25 @@ class TaskWindow:
         self.template_bar.pack(fill="x")
         label(self.template_bar, "快捷模板", size=13, color=self.palette.muted).pack(side="left", padx=(0, 3))
         self.samples = {}
-        for name, icon in zip(TEMPLATES, ("bug", "code", "search", "test")):
+        self.starter = Panel(self.task, width=1, height=68, radius=10, fill=self.palette.subtle, border=self.palette.subtle)
+        label(self.starter.inner, image=self.art["review"]).pack(side="left", padx=(9, 12))
+        self.samples["读懂项目"] = Button(self.starter.inner, "读懂项目", lambda: self.use_sample("读懂项目"),
+                                         end=self.art["arrow"], style="normal", padding=12, height=34, size=13)
+        self.samples["读懂项目"].pack(side="right", padx=12)
+        label(self.starter.inner, "第一次接手这个项目？", bold=True).pack(anchor="w", pady=(10, 3))
+        label(self.starter.inner, "填入只读任务，梳理入口、调用流程和测试。", size=12, color=self.palette.muted).pack(anchor="w")
+        for name, icon in (("修复问题", "bug"), ("开发功能", "code"), ("审查改动", "search"), ("补充测试", "test")):
             btn = Button(self.template_bar, name, lambda n=name: self.use_sample(n), icon=self.art[icon],
-                         style="normal", padding=8, height=34, size=13)
+                         style="normal", padding=12, height=35, size=13)
             btn.pack(side="left", padx=(7, 0))
             self.samples[name] = btn
         self.mode_header = row(parent)
         self.mode_header.pack(fill="x")
-        label(self.mode_header, "协作方式", size=16, bold=True).pack(side="left")
+        label(self.mode_header, "协作方式", size=18, bold=True).pack(side="left")
         self.mode_hint = label(self.mode_header, color=self.palette.muted, size=13)
         self.mode_hint.pack(side="right")
+        self.review_button = Button(self.mode_header, "审查与修复", self.review, icon=self.art["report"],
+                                    style="tint", size=13, height=30, padding=10)
         cards = row(parent)
         cards.pack(fill="x")
         for i, mode in enumerate(MODES):
@@ -456,11 +552,11 @@ class TaskWindow:
         self.actions = row(parent)
         self.actions.pack(fill="x")
         self.start_button = Button(self.actions, "在 Codex 中启动", self.launch, style="primary",
-                                   end=self.art["launch"], height=46, width=183, size=15, bold=True)
+                                   end=self.art["launch"], height=45, width=182, size=15, bold=True)
         self.start_button.pack(side="right")
-        self.preview_button = Button(self.actions, "预览指令", self.preview, icon=self.art["eye"], height=46)
+        self.preview_button = Button(self.actions, "预览指令", self.preview, icon=self.art["eye"], height=45, padding=17)
         self.preview_button.pack(side="left")
-        self.copy_button = Button(self.actions, "复制指令", self.copy, icon=self.art["copy"], height=46)
+        self.copy_button = Button(self.actions, "复制指令", self.copy, icon=self.art["copy"], height=45, padding=17)
         if self.has_cli:
             self.copy_button.pack(side="left", padx=10)
         else:
@@ -469,11 +565,12 @@ class TaskWindow:
             self.copy_button.configure(width=168)
             self.copy_button.pack(side="right")
 
-    def notify(self, text="", *, error=False):
-        hint = ("Ctrl + Enter 启动新会话，执行任务可能消耗模型额度。" if self.has_cli else
+    def notify(self, text="", *, error=False, success=False):
+        hint = ("按 Ctrl + Enter 启动新会话，执行任务可能消耗模型额度。" if self.has_cli else
                 "Ctrl + Shift + C 复制指令，可粘贴到已有对话。")
         self.status.set(text or hint)
-        self.message.configure(fg=self.palette.red if error else self.palette.accent if text else self.palette.muted)
+        color = self.palette.red if error else self.palette.green if success else self.palette.accent
+        self.message.configure(fg=color if text else self.palette.muted)
 
     def current_project(self):
         value = self.project.get().strip()
@@ -559,10 +656,10 @@ class TaskWindow:
             elif failed or warnings:
                 title, hint, color = "项目配置待检查", "打开项目设置查看具体问题。", self.palette.amber
             else:
-                title, hint, color = "项目配置检查通过", "实际模型以新会话为准。", self.palette.accent
+                title, hint, color = "项目配置检查通过", "实际模型以新会话为准。", self.palette.green
         except ERRORS:
             if not self.project.get().strip():
-                models = {r: "等待选择项目" for r in ROLES}
+                models = {"main": "拆解任务，整合结果", "worker": "探索代码，查找资料", "advisor": "检查风险和遗漏"}
                 title, hint, color = "尚未选择项目", "选择目录后可查看团队配置。", self.palette.blue
             else:
                 models = {r: "暂不可读" for r in ROLES}
@@ -600,13 +697,14 @@ class TaskWindow:
         self.root.title("Codex Triad · " + ("项目设置" if page == "settings" else "任务工作台"))
         for name, button in self.tabs.items():
             active = page == name
-            button.set(style="active" if active else "nav", icon=self.art[name+"_on" if active else name])
+            button.set(style="active" if active else "nav")
         if page == "settings":
             self.composer.pack_forget()
             self.settings.frame.pack(fill="both", expand=True)
             self.heading.configure(text="项目设置")
             self.preview_title.configure(text="模型分配预览")
             self.mode_badge.configure(text="目标设置")
+            self.preview_roles()
             self.manage.set(text="返回任务工作台")
             self.refresh_project(keep_form=True)
         else:
@@ -626,11 +724,16 @@ class TaskWindow:
             card.draw()
         name, _, jobs = MODES[mode]
         self.mode_badge.configure(text=name)
+        self.preview_roles()
         for role, job in zip(ROLES, jobs):
             self.roles[role].configure(text=job)
         review_hint = "新会话启用只读沙箱" if self.has_cli else "复制指令不改变对话权限"
-        self.mode_hint.configure(text={"auto": "根据任务复杂度决定是否委派", "quick": "由主协调直接实现并验证",
-                                      "team": "请求分工，实际委派取决于客户端", "review": review_hint}[mode])
+        self.mode_hint.configure(text={"auto": "根据任务复杂度决定是否分工", "quick": "由主协调直接实现并验证",
+                                      "team": "实际分工取决于客户端", "review": review_hint}[mode])
+        if mode == "review":
+            self.review_button.pack(side="right", before=self.mode_hint, padx=(12, 0))
+        else:
+            self.review_button.pack_forget()
         if self.git_changes and mode != "review":
             self.notify("已选择 Git 改动范围，只能用于只读审查。请切回只做审查，或清除 Git 范围。", error=True)
         else:
@@ -743,80 +846,121 @@ class TaskWindow:
         else:
             self.git_button.pack_forget()
 
+    def review(self):
+        if not self.project.get().strip():
+            self.browse()
+            if not self.project.get().strip():
+                return
+        try:
+            project = self.current_project()
+            return ReviewWindow(self, project, self.snapshot(project))
+        except ERRORS as exc:
+            self.notify(str(exc), error=True)
+
     def review_changes(self):
+        if not self.project.get().strip():
+            self.browse()
+            if not self.project.get().strip():
+                return
         try:
             project = self.current_project()
         except ERRORS as exc:
             self.notify(str(exc), error=True)
             return
-        sheet = dialog(self.root, "选择 Git 改动", 700, 500)
+        sheet = dialog(self.root, "Git 审查", 760, 530)
         header = row(sheet)
         header.pack(fill="x", padx=23, pady=(18, 6))
         label(header, image=self.art["git"]).pack(side="left", padx=(0, 8))
-        label(header, "选择本次审查的改动", size=20, bold=True).pack(side="left")
+        label(header, "选择审查文件", size=20, bold=True).pack(side="left")
         count = label(header, size=13, color=self.palette.accent, bold=True)
         count.pack(side="right")
         label(sheet, str(project), size=12, color=self.palette.muted, wraplength=490).pack(anchor="w", padx=23)
         controls = row(sheet)
         controls.pack(fill="x", padx=23, pady=(17, 8))
-        label(controls, "审查范围", size=13).pack(side="left", padx=(0, 8))
         scope_names = {SCOPE_LABELS[key]: key for key in GIT_SCOPES}
         scope_var = tk.StringVar(sheet, SCOPE_LABELS.get(self.git_scope, SCOPE_LABELS["all"]))
         scope_box = ttk.Combobox(controls, textvariable=scope_var, values=tuple(scope_names),
-                                 state="readonly", width=24)
+                                 state="readonly", width=16)
         scope_box.pack(side="left")
+        query = tk.StringVar(sheet)
+        label(controls, "搜索路径", color=self.palette.muted, size=13).pack(side="left", padx=(16, 8))
+        search = ttk.Entry(controls, textvariable=query, width=1, font=face(14))
+        search.pack(side="left", fill="x", expand=True)
         listing = path_list(sheet, padx=23, pady=6)
         status = label(sheet, size=12, color=self.palette.muted, wraplength=490, justify="left")
         status.pack(anchor="w", padx=23, pady=(3, 10))
         # Each scope has its own pending selection. A failed read must not erase it.
         pending = {self.git_scope: set(self.git_changes)} if self.git_project == project else {}
         loaded_scope = None
-        entries = ()
+        entries = visible = ()
+
+        def remember():
+            if loaded_scope is None:
+                return set()
+            chosen = pending[loaded_scope]
+            chosen.difference_update(visible)
+            chosen.update(visible[i] for i in listing.curselection())
+            return chosen
 
         def update_selection(event=None):
-            selected = listing.curselection()
-            count.configure(text=f"已选 {len(selected)} / {len(entries)}")
-            if entries:
-                status.configure(text="仅在本机读取路径和状态，不上传 diff。启动前会再次核对。", fg=self.palette.muted)
-            return selected
+            chosen = remember()
+            hidden = len(chosen) - len(listing.curselection())
+            detail = f"    ·    显示 {len(visible)}" if query.get() else ""
+            count.configure(text=f"已选 {len(chosen)} / {len(entries)}{detail}")
+            if hidden:
+                status.configure(text=f"筛选外还有 {hidden} 项已选。按 Esc 展开全部路径，核对后再关联。", fg=self.palette.amber)
+            elif entries and not visible:
+                status.configure(text="没有匹配的路径。按 Esc 清空搜索。", fg=self.palette.muted)
+            elif entries:
+                status.configure(text="全选仅作用于当前列表。按 Esc 清空搜索。" if query.get() else
+                                 "仅在本机读取路径和状态，不上传 diff。启动前会再次核对。", fg=self.palette.muted)
+            return hidden
+
+        def filter_paths(*_):
+            nonlocal visible
+            chosen = remember()
+            term = query.get().casefold().replace("\\", "/")
+            visible = tuple(change for change in entries if term in change.path.casefold()
+                            or term in (change.old_path or "").casefold()) if term else entries
+            listing.delete(0, "end")
+            if visible:
+                listing.insert("end", *(change.display for change in visible))
+            for i, change in enumerate(visible):
+                if change in chosen:
+                    listing.selection_set(i)
+            all_button.set(enabled=bool(visible))
+            apply_button.set(enabled=bool(visible or chosen))
+            if selected := listing.curselection():
+                listing.activate(selected[0])
+                listing.selection_anchor(selected[0])
+                listing.see(selected[0])
+            update_selection()
 
         def refresh(*_):
-            nonlocal entries, loaded_scope
+            nonlocal entries, visible, loaded_scope
             selected_scope = scope_names[scope_var.get()]
-            if loaded_scope is not None:
-                pending[loaded_scope] = {entries[i] for i in listing.curselection()}
+            remember()
             same_scope = selected_scope == loaded_scope
             if same_scope:
                 left, top = listing.xview()[0], listing.yview()[0]
+            visible = ()
             listing.delete(0, "end")
             try:
                 entries = select_changes(project, selected_scope)
             except (GitStatusError, OSError, RuntimeError) as exc:
                 entries, loaded_scope = (), None
+                filter_paths()
                 status.configure(text=str(exc), fg=self.palette.red)
-            else:
-                loaded_scope = selected_scope
-            all_button.set(enabled=bool(entries))
-            apply_button.set(enabled=bool(entries))
-            if loaded_scope is None:
-                update_selection()
                 return
-            previous = pending.get(loaded_scope, set())
-            if entries:
-                listing.insert("end", *(change.display for change in entries))
-            for i, change in enumerate(entries):
-                if change in previous:
-                    listing.selection_set(i)
-            selected = update_selection()
-            if selected:
-                listing.activate(selected[0])
-                listing.selection_anchor(selected[0])
+            loaded_scope = selected_scope
+            chosen = pending.setdefault(loaded_scope, set())
+            previous = len(chosen)
+            chosen.intersection_update(entries)
+            dropped = previous - len(chosen)
+            filter_paths()
             if same_scope:
                 listing.xview_moveto(left)
                 listing.yview_moveto(top)
-            elif selected:
-                listing.see(selected[0])
-            dropped = len(previous) - len(selected)
             if dropped:
                 status.configure(text=f"{dropped} 项路径或状态已变化，已取消选中。请重新核对。", fg=self.palette.amber)
             elif not entries:
@@ -829,22 +973,28 @@ class TaskWindow:
         def clear_selection():
             self.set_git_changes(None, (), None)
             sheet.destroy()
-            self.notify("已清除 Git 改动范围；普通任务和其他协作模式可继续使用。")
+            self.notify("已清除 Git 改动范围，可继续编辑任务或切换协作方式。")
 
         def apply_selection(event=None):
             if not entries or loaded_scope != scope_names[scope_var.get()]:
                 return
+            if update_selection():
+                query.set("")
+                listing.focus_set()
+                status.configure(text="已展开筛选外的选择。请核对完整列表，再确认关联。", fg=self.palette.amber)
+                return "break"
             indexes = listing.curselection()
             if not indexes:
                 status.configure(text="请至少选择一项改动。", fg=self.palette.red)
                 return
-            self.set_git_changes(loaded_scope, tuple(entries[i] for i in indexes), project)
+            self.show("tasks")
+            self.set_git_changes(loaded_scope, tuple(visible[i] for i in indexes), project)
             self.select_mode("review")
             if not self.task.get("1.0", "end-1c").strip():
                 self.task.insert("1.0", "审查所选 Git 改动，重点检查行为回归、错误处理和测试遗漏。请按影响排序，附文件位置及复现方法，不修改文件。")
                 self.task.edit_separator()
             sheet.destroy()
-            self.notify("已绑定 Git 改动范围；只读审查将在启动前重新核对状态。文件内容不会由 Triad 自动上传。")
+            self.notify("已选定只读范围。按 Ctrl+R 在这里审查、复盘或生成修复草稿。")
 
         tools = row(sheet)
         tools.pack(fill="x", padx=23, pady=(0, 17))
@@ -855,7 +1005,11 @@ class TaskWindow:
                               size=13, bold=True)
         apply_button.pack(side="right")
         Button(tools, "取消", sheet.destroy, height=36, size=13).pack(side="right", padx=8)
-        Button(controls, "刷新", refresh, height=32, size=12).pack(side="left", padx=8)
+        Button(controls, "刷新", refresh, height=34, size=13).pack(side="right", padx=(10, 0))
+        query.trace_add("write", filter_paths)
+        sheet.bind("<Control-f>", lambda e: search.focus_set())
+        sheet.bind("<Escape>", lambda e: query.set("") if query.get() else sheet.destroy())
+        search.bind("<Down>", lambda e: listing.focus_set())
         scope_box.bind("<<ComboboxSelected>>", refresh)
         listing.bind("<<ListboxSelect>>", update_selection)
         listing.bind("<Double-Button-1>", apply_selection)
@@ -895,7 +1049,10 @@ class TaskWindow:
 
     def manage_files(self):
         sheet = dialog(self.root, "关联文件", 570, 380)
-        label(sheet, "关联文件", size=20, bold=True).pack(anchor="w", padx=22, pady=(20, 8))
+        header = row(sheet)
+        header.pack(fill="x", padx=22, pady=(20, 8))
+        label(header, image=self.art["attach"]).pack(side="left", padx=(0, 8))
+        label(header, "关联文件", size=20, bold=True).pack(side="left")
         label(sheet, str(self.file_project), color=self.palette.muted, size=13, wraplength=515).pack(anchor="w", padx=22)
         items = path_list(sheet, padx=22, pady=16)
         items.insert("end", *self.files)
@@ -922,16 +1079,18 @@ class TaskWindow:
         if text is None:
             text = self.task.get("1.0", "end-1c")
         if text or self.files or self.git_changes:
+            self.starter.place_forget()
             if not self.clear_button.winfo_manager():
-                self.clear_button.pack(side="right", before=self.count, padx=(12, 0))
+                self.clear_button.pack(side="right", before=self.count, padx=(3, 0))
         else:
             self.clear_button.pack_forget()
+            self.starter.place(x=2, relwidth=1, width=-4, rely=1, y=-8, anchor="sw")
         if not (text.strip() or self.files or self.git_changes):
             self.draft_state.configure(text="")
             return
         saved = not self.path_pending and self.matches_draft(self.last_project, text)
         self.draft_state.configure(text="草稿已保存" if saved else "未保存",
-                                   fg=self.palette.accent if saved else self.palette.muted)
+                                   fg=self.palette.green if saved else self.palette.muted)
 
     def matches_draft(self, project, text):
         if not self.saved_draft or project != self.saved_draft[0]:
@@ -948,7 +1107,7 @@ class TaskWindow:
             name = Drafts(project).save(task)
             self.saved_draft = (project, task, name)
             self.update_draft_state()
-            self.notify("已保存到本机草稿箱。草稿按项目分开，以明文保存在用户目录。")
+            self.notify("草稿已按项目保存到本机，内容以明文存放在用户目录。", success=True)
             return True
         except ERRORS as exc:
             self.notify(str(exc), error=True)
@@ -1016,7 +1175,7 @@ class TaskWindow:
             prompt = current
             self.root.clipboard_clear()
             self.root.clipboard_append(prompt)
-            self.notify("指令已复制，粘贴到 Codex 对话即可。已有对话的权限保持不变。")
+            self.notify("指令已复制，粘贴到 Codex 对话即可。已有对话的权限保持不变。", success=True)
             return True
         except (*ERRORS, tk.TclError) as exc:
             self.notify(str(exc), error=True)
@@ -1034,7 +1193,8 @@ class TaskWindow:
         mode = self.mode.get()
         label(top, image=self.art[mode]).pack(side="left", padx=(0, 9))
         label(top, "预览指令", size=21, bold=True).pack(side="left")
-        label(top, MODES[mode][0], color=self.palette.accent, bold=True, size=13).pack(side="left", padx=14)
+        tag, _ = badge(top, MODES[mode][0], bold=True)
+        tag.pack(side="left", padx=12)
         label(top, f"{len(prompt)} 字", color=self.palette.muted, size=13).pack(side="right")
         details = ["指令将包含下方完整内容"]
         if self.files:

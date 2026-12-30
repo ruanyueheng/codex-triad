@@ -2,6 +2,19 @@
 
 Status markers: `[x]` implemented, `[ ]` proposed (not promised).
 
+## From review scope to evidence — 2026-12-30
+
+Triad should help a maintainer answer three questions. What exactly was in scope? Which agents actually worked together? What can I safely share with a reviewer?
+
+- [x] **First run.** Open the [offline replay](GETTING_STARTED.md#replay-the-offline-example--离线协作回放) or run `report --example --markdown` without a project or a model call. Prepare a read-only repository tour from the empty editor.
+- [x] **Before a review.** Filter Git changes by current or previous path. Reveal any hidden selections before accepting them. Recheck paths and status before handoff.
+- [x] **After a recorded check.** Scrub through verified role events and export only fixed role labels, relative times and scope notes. The chart and Markdown use the same verified snapshot.
+- [x] **Watch one review.** `Ctrl+R` previews the request, starts a temporary read-only review on demand, shows observed child activity and opens the current record directly. Only an explicit export creates a private JSON. The terminal launcher remains separate.
+- [x] **Take selected findings into a fix task.** Recheck the selected files and index before saving a separate local draft. Pasted findings work offline. No automatic fix or publication.
+- [x] **Compare trials.** `Ctrl+3` → **对比 CSV** reuses [paired CSV checks](EVALUATION.md). It includes failures and elapsed-time medians, shows missing aggregates as unknown and rejects mismatched trials.
+
+**下一步验证客户端兼容性。** 当前已通过本地 CLI 与合成响应的端到端检查，以及历史多角色记录的离线回归。还需要在独立且已获授权的账号环境中验证当前客户端的真实多角色审查。请记录未触发委派、权限受限和取消等情况。配对对比页只汇总用户提供的数据，实际收益仍待测量。
+
 ## Workbench direction — 2026-12-14
 
 The workbench now supports task templates, explicit Git change scopes, project file references, manual drafts, role previews, offline configuration checks, independent task/evidence reporting and a preview-before-apply model editor. Runtime execution remains in the native Codex client.

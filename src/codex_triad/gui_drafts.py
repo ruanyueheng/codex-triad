@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import font, messagebox, ttk
 
 from .git_status import SCOPE_LABELS
-from .gui_widgets import Button, Panel, dialog, face, label, line, reader, row
+from .gui_widgets import Button, Panel, auto_scrollbar, dialog, face, label, line, reader, row
 from .storage import InstallationError
 from .workbench import Task
 from .workflow import WorkflowError
@@ -55,7 +55,7 @@ class DraftWindow:
         left = row(body, width=322)
         left.pack(side="left", fill="y", padx=(0, 18))
         left.pack_propagate(False)
-        search = Panel(left, height=38, width=1, radius=10)
+        search = Panel(left, height=40, width=1, radius=14)
         search.pack(fill="x", pady=(0, 10))
         label(search.inner, image=app.art["search"]).pack(side="left", padx=(8, 6))
         self.query = tk.StringVar(self.win)
@@ -88,14 +88,12 @@ class DraftWindow:
 
         self.title_font = font.Font(root=self.win, font=face(13))
         style = ttk.Style(self.win)
-        style.configure("Drafts.Treeview", rowheight=55, font=self.title_font, borderwidth=0, indent=0,
+        style.configure("Drafts.Treeview", rowheight=58, font=self.title_font, borderwidth=0, indent=0,
                         background=self.p.surface, fieldbackground=self.p.surface, foreground=self.p.ink)
         self.table = ttk.Treeview(left, show="tree", height=1, style="Drafts.Treeview", selectmode="browse")
         self.table.column("#0", width=1, stretch=True)
-        scroll = ttk.Scrollbar(left, command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
         self.table.pack(fill="both", expand=True)
+        auto_scrollbar(self.table)
         self.table.bind("<<TreeviewSelect>>", self.preview)
         self.table.bind("<Double-1>", lambda e: self.open() if self.table.identify_row(e.y) else None)
         self.table.bind("<Return>", lambda e: self.open())
@@ -104,16 +102,17 @@ class DraftWindow:
 
         detail = row(body)
         detail.pack(fill="both", expand=True)
-        header = row(detail, self.p.tint, height=38)
+        header = row(detail, height=40)
         header.pack(fill="x")
         header.pack_propagate(False)
-        self.mode = label(header, size=14, bold=True, color=self.p.accent)
-        self.mode.pack(side="left", padx=14)
+        self.mode = label(header, size=17, bold=True)
+        self.mode.pack(side="left")
         self.time = label(header, size=12, color=self.p.muted)
-        self.time.pack(side="right", padx=14)
+        self.time.pack(side="right")
         self.summary = label(detail, size=12, color=self.p.muted)
         self.summary.pack(side="bottom", fill="x", pady=(11, 0))
         self.text = reader(detail, "")
+        self.text.master.master.pack_configure(pady=(10, 0))
         self.text.configure(font=face(15), spacing3=5, spacing2=3, wrap="char")
         self.text.tag_configure("section", foreground=self.p.accent, font=face(13, True), spacing1=15)
         self.text.tag_configure("path", foreground=self.p.muted, font=face(13))

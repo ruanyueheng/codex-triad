@@ -57,6 +57,39 @@ class GitStatusTests(unittest.TestCase):
         self.assertEqual(working, {"mixed.py", "deleted.py", "untracked 文件.txt"})
         self.assertEqual(all_paths, set(changes))
 
+    def test_subproject_excludes_siblings_and_rebases_both_rename_paths(self):
+        nested = self.project / "应用 端"
+        nested.mkdir()
+        (nested / "old.py").write_text("original\n", encoding="utf-8")
+        self.git("add", "应用 端/old.py")
+        self.git("commit", "-qm", "add nested app", "--", "应用 端/old.py")
+        self.git("mv", "应用 端/old.py", "应用 端/new.py")
+        (nested / "笔记.md").touch()
+        self.git("config", "status.relativePaths", "false")
+        changes = list_changes(nested)
+        self.assertEqual({change.path for change in changes}, {"new.py", "笔记.md"})
+        rename = next(change for change in changes if change.path == "new.py")
+        self.assertEqual(rename.old_path, "old.py")
+        prompt = Task("read", "review", (), "staged", (rename,)).prompt(nested)
+        self.assertIn('"path": "new.py"', prompt)
+        self.assertNotIn("mixed.py", prompt)
+        self.assertNotIn("应用 端/new.py", prompt)
+
+    def test_subproject_cross_boundary_moves_show_only_local_side(self):
+        nested = self.project / "app"
+        nested.mkdir()
+        (nested / "leaving.py").write_text("moving out\n", encoding="utf-8")
+        self.git("add", "app/leaving.py")
+        self.git("commit", "-qm", "nested", "--", "app/leaving.py")
+        self.git("mv", "app/leaving.py", "outside.py")
+        self.git("mv", "renamed name.py", "app/entering.py")
+        changes = select_changes(nested, "staged")
+        self.assertEqual(set(changes), {GitChange("leaving.py", "D", " "), GitChange("entering.py", "A", " ")})
+        self.assertEqual(validate_selection(nested, "staged", changes), changes)
+        for record in ("?? app2/file\0", "R  app/file\0other/source\0", " M app/../file\0"):
+            with self.subTest(record=record), self.assertRaises(GitStatusError):
+                parse_status(record, "app/")
+
     def test_selection_must_remain_in_scope_and_status(self):
         selected = select_changes(self.project, "staged")
         validate_selection(self.project, "staged", selected)
@@ -67,6 +100,17 @@ class GitStatusTests(unittest.TestCase):
             validate_selection(self.project, "staged", (changed,))
         with self.assertRaises(GitStatusError):
             validate_selection(self.project, "working", (next(c for c in selected if c.path == "staged.py"),))
+
+    def test_review_detects_new_index_blob_even_when_xy_and_worktree_are_unchanged(self):
+        from codex_triad.review import ReviewPlan
+        selected = next(c for c in select_changes(self.project, "staged") if c.path == "mixed.py")
+        task = Task("review", "review", (), "staged", (selected,))
+        plan = ReviewPlan.create(self.project, task)
+        other = self.git("rev-parse", ":staged.py").stdout.strip()
+        self.git("update-index", "--cacheinfo", f"100644,{other},mixed.py")
+        self.assertEqual(select_changes(self.project, "staged")[0].status, "MM")
+        with self.assertRaisesRegex(WorkflowError, "已变化"):
+            plan.recheck()
 
     def test_prompt_keeps_exact_scope_read_only_and_names_only(self):
         from codex_triad.workflow import task_command

@@ -4,6 +4,11 @@ from pathlib import Path
 
 from .templates import Settings
 
+PACKAGE = Path(__file__).resolve().parent
+EXAMPLE = PACKAGE / "examples/cli-runtime-20261023.json"
+if PACKAGE.parent.name == "src":
+    EXAMPLE = PACKAGE.parent.parent / "evaluation" / EXAMPLE.name
+
 
 class EvidenceError(ValueError):
     pass
@@ -12,6 +17,13 @@ class EvidenceError(ValueError):
 def verify_runtime(path: Path, settings: Settings = Settings()) -> dict:
     try:
         bundle = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise EvidenceError(f"Runtime evidence rejected: {exc}") from exc
+    return _verify_bundle(bundle, settings)
+
+
+def _verify_bundle(bundle, settings: Settings) -> dict:
+    try:
         if not isinstance(bundle, dict) or type(bundle.get("schema_version")) is not int or bundle.get("schema_version") != 1:
             raise ValueError("Expected evidence schema_version 1")
         root = bundle["root"]
@@ -58,11 +70,13 @@ def verify_runtime(path: Path, settings: Settings = Settings()) -> dict:
                 continue
             record = by_id[item["agentThreadId"]]
             kind = item.get("kind")
+            if kind == "interrupted":
+                raise ValueError("Missing or invalid lifecycle: interrupted child")
             if kind not in ("started", "completed"):
                 continue
             moment = params.get("startedAtMs", params.get("completedAtMs"))
-            if type(moment) is not int or moment < 0:
-                raise ValueError("Activity timestamps must be nonnegative integers")
+            if type(moment) is not int or not 0 <= moment < 2**63:
+                raise ValueError("Activity timestamps must be nonnegative 64-bit integers")
             if kind == "started" and item.get("model") != record["model"]:
                 raise ValueError("Activity model differs from thread metadata")
             key = kind + "_ms"
@@ -106,6 +120,20 @@ def inspect_runtime(path: Path, settings: Settings | None = Settings()) -> dict:
     """
     try:
         bundle = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as exc:
+        return _invalid_record(exc)
+    return inspect_bundle(bundle, settings)
+
+
+def _invalid_record(exc):
+    return {"task_status": "UNKNOWN", "collaboration_status": "INVALID",
+            "detail": "无法从所选文件确认主回合状态或验证协作记录。",
+            "reason": f"Runtime evidence rejected: {exc}", "verification": None}
+
+
+def inspect_bundle(bundle: dict, settings: Settings | None) -> dict:
+    """Inspect the same metadata snapshot used for live replay and file import."""
+    try:
         if not isinstance(bundle, dict) or type(bundle.get("schema_version")) is not int or bundle.get("schema_version") != 1:
             raise ValueError("Expected evidence schema_version 1")
         root = bundle["root"]
@@ -139,7 +167,8 @@ def inspect_runtime(path: Path, settings: Settings | None = Settings()) -> dict:
                     "detail": "主回合已完成，但项目模型分配不可用，无法核对角色与模型。",
                     "verification": None}
         try:
-            result = verify_runtime(path, settings)
+            # Keep the outcome, chart and exported summary on the same file snapshot.
+            result = _verify_bundle(bundle, settings)
         except EvidenceError as exc:
             message = str(exc)
             reason = next((part for part in _INCOMPLETE_REASONS if part in message), None)
@@ -163,7 +192,5 @@ def inspect_runtime(path: Path, settings: Settings | None = Settings()) -> dict:
                     "detail": detail, "verification": None, "reason": message}
         return {"task_status": task_status, "collaboration_status": "PASS",
                 "detail": "三种角色线程和时序均通过离线核验。", "verification": result}
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
-        return {"task_status": "UNKNOWN", "collaboration_status": "INVALID",
-                "detail": "无法从所选文件确认主回合状态或验证协作记录。",
-                "reason": f"Runtime evidence rejected: {exc}", "verification": None}
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
+        return _invalid_record(exc)

@@ -75,8 +75,13 @@ def _relative_name(name: str) -> str:
     return path.as_posix()
 
 
-def parse_status(output: str) -> tuple[GitChange, ...]:
+def parse_status(output: str, prefix: str = "") -> tuple[GitChange, ...]:
     """Parse NUL-delimited porcelain v1, including its separate rename source."""
+    def local_path(name: str) -> str:
+        if not name.startswith(prefix):
+            raise GitStatusError("Git 返回了项目目录之外的路径。")
+        return _relative_name(name[len(prefix):])
+
     parts = output.split("\0")
     changes: list[GitChange] = []
     index = 0
@@ -85,26 +90,22 @@ def parse_status(output: str) -> tuple[GitChange, ...]:
         if len(entry) < 4 or entry[2] != " ":
             raise GitStatusError("无法解析 Git 状态记录。")
         index_status, worktree_status = entry[:2]
-        path = _relative_name(entry[3:])
+        path = local_path(entry[3:])
         old_path = None
         if index_status in ("R", "C") or worktree_status in ("R", "C"):
             if index + 1 >= len(parts) or not parts[index + 1]:
                 raise GitStatusError("Git 的重命名记录缺少原路径。")
-            old_path = _relative_name(parts[index + 1])
+            old_path = local_path(parts[index + 1])
             index += 1
         changes.append(GitChange(path, index_status, worktree_status, old_path))
         index += 1
     return tuple(changes)
 
 
-def list_changes(project: Path) -> tuple[GitChange, ...]:
-    """Return local status metadata; never reads or sends file contents."""
-    project = project.resolve()
-    if not project.is_dir():
-        raise GitStatusError("项目目录不存在。")
+def _git_output(project: Path, *args: str) -> str:
     try:
         result = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            ["git", *args],
             cwd=project,
             capture_output=True,
             text=True,
@@ -121,8 +122,26 @@ def list_changes(project: Path) -> tuple[GitChange, ...]:
         if "not a git repository" in detail.lower():
             raise GitStatusError("当前项目不是 Git 仓库。")
         raise GitStatusError(f"读取 Git 状态失败：{detail[:220] or '未知错误'}")
-    changes = parse_status(result.stdout)
-    return changes
+    return result.stdout
+
+
+def list_changes(project: Path) -> tuple[GitChange, ...]:
+    """Return status metadata relative to the selected project, including in a monorepo."""
+    project = project.resolve()
+    if not project.is_dir():
+        raise GitStatusError("项目目录不存在。")
+    # Porcelain paths stay root-relative even when the pathspec limits the result.
+    prefix = _git_output(project, "rev-parse", "--show-prefix").removesuffix("\n")
+    return parse_status(_git_output(project, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+                                    "--untracked-files=all", "--", "."), prefix)
+
+
+def index_snapshot(project: Path, changes: tuple[GitChange, ...]) -> str:
+    """Include index object IDs, so a second git add cannot hide behind the same XY status."""
+    names = [c.path for c in changes if c.index_status != "?"]
+    if not names:
+        return ""
+    return _git_output(project, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", *names)
 
 
 def in_scope(change: GitChange, scope: str) -> bool:

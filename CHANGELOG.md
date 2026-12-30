@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Open `Ctrl+R` to preview and explicitly run a monitored, temporary read-only Codex review. Watch the observed child activity, cancel the turn or open the verified replay without finding a file. The optional private JSON uses a metadata allowlist shared with the smoke collector.
+- Save selected structured findings or pasted feedback as a separate local fix draft with reproduction and acceptance checks. Recheck project, paths, Git status, selected index entries and file metadata. The workbench never starts a fix on save.
+- Limit Git reviews to the selected subdirectory, including both sides of local renames. Represent a move across the boundary using only the local addition or deletion.
+- Compare paired CSV trials from the replay window, including failures and missing usage. Reject mismatched trial pairs. An interrupted role no longer qualifies for a passing timeline even if a later completion arrives.
+- Replay the bundled CLI record or an imported evidence file offline. Seek by role events, inspect worker overlap and copy a verified Markdown table without model names, paths or thread IDs. Try `report --example --markdown` from the checkout, wheel or standalone skill.
+- Start a read-only project tour from the empty editor. Use `Ctrl+G` to review Git paths and `Ctrl+3` to open the replay. Filter by current or former path and review hidden selections before applying them.
+- Give the light and dark workbench clearer action hierarchy, keyboard hints and a live preview of the bundled timeline. Bundle the same reference record in the wheel and both Windows builds.
+- Refresh the desktop workbench with light and dark artwork, rounded controls, clearer focus states and compact navigation. Toggle the preview with `Ctrl+Shift+I` on both pages. Quick mode distinguishes the coordinator from inactive roles.
+- Keep the timeline and Close button visible at the minimum report size and show role descriptions before a project is selected. Abbreviate long project paths only when the field is idle.
 - Keep task-template fills isolated per template for the current window, restore them after navigation or cancelled edits, confirm discard on close/apply, and never include fill values in saved or exported definitions.
 - Preserve each Git picker scope while the dialog is open; refresh retains exact path/status matches and flags stale entries, with counts, Return-to-confirm, scrollable long paths and reliable selection/error feedback in compact dialogs.
 - Scope `Ctrl+Shift+C` to the task editor so using the shortcut elsewhere in the workbench cannot copy or replace the active clipboard unexpectedly. Regression-test direct and preview copy, including stale-preview refusal.

@@ -2,6 +2,22 @@
 
 This is an alpha preview. A passing static check, a successful model call, native role metadata and a provider-side identity proof are different kinds of evidence.
 
+## Desktop preview 0.2.0a10 — 2026-12-30 UTC
+
+- Windows 11 x64 with Tk 8.6 ran 214 tests on each of Python 3.11.15, 3.12.14, 3.13.5 and 3.14.6. Each passed 211 and skipped three tests needing symbolic-link creation privileges. Ubuntu 24.04 under WSL with Python 3.12.3 and Tk 8.6.14 on X11 passed 212 out of 214. The Windows junction and DACL tests are Windows-only. Every test ran on at least one platform.
+- A disposable Git project on Windows used the installed Codex CLI 0.180.0 and a temporary, unauthenticated `CODEX_HOME` with a loopback test provider. The Tk review sent a JSON output schema, received a synthetic finding, showed a completed root and unchecked collaboration, exported and reopened a private record and created a selected fix draft. The source file and Git selection stayed unchanged. This checks transport and handoff. It does not establish hosted model access or new multi-agent execution.
+- [Review tests](../tests/test_review.py) run the historical CLI 0.163.0 trace through the shared collector, check exported metadata with the strict verifier and recover the same 2.746 s overlap. Negative cases cover approval requests, cancellation, interruption, disconnect, timeout, incorrect models, unobserved delegation, invalid output and changed targets. [Git regressions](../tests/test_git_status.py) cover subdirectory moves and a changed index object with identical status columns.
+- [GUI tests](../tests/test_gui.py) select one of three findings, reopen the current record, check the untouched editor and exercise failed or mismatched paired trials. The desktop was also inspected in light and dark themes down to 920 × 620 for the workbench, 680 × 536 for reviews and 660 × 515 for comparison.
+- PyInstaller 6.22.3 built both Windows packages. Self-tests and separate normal launches from non-ASCII paths with only System32 on PATH passed for the EXE and extracted ZIP. Both exited with code 0, their sidecar hashes matched and test project files remained unchanged. No native macOS run was performed.
+
+## Desktop preview 0.2.0a9 — 2026-12-30 UTC
+
+- Windows 11 x64 with Tk 8.6 on Python 3.11.15, 3.12.14, 3.13.3 and 3.14.6 ran 194 tests per interpreter. Each passed 191 and skipped the three tests that need symbolic-link creation privileges.
+- Ubuntu 24.04 under WSL with Python 3.12.3 and temporary Tk 8.6.14 libraries on X11 passed 192 of 194, including the three symlink cases and the GUI tests. It skipped the two Windows-only junction and DACL cases. Those passed on Windows.
+- The Windows workbench was inspected at 1240 × 794 and 920 × 620, including both themes. A disposable Git repository with 34 long paths exercised scrolling, refresh and stale selections. Tests also covered former-path filtering, revealing hidden selections, an offline tour, playback controls, invalid imports and the fields excluded from Markdown.
+- PyInstaller 6.22.3 built both Windows layouts. Each passed its packaged self-test and a separate normal launch and exit from a Unicode directory with only System32 on PATH. Checksums matched and the disposable project contents stayed intact. The wheel and standalone skill were tested outside the checkout. The [recording](replay.gif) uses the historical fixture described in the [guide](GETTING_STARTED.md).
+- These are local checks. They exclude a live Codex generation, remote CI for the new changes, native macOS testing and any publishing step.
+
 ## Desktop preview 0.2.0a7 — 2026-12-14
 
 - Windows 11 x64, Python 3.14.6 and Tk 8.6. All 184 unit/integration tests passed. GUI regressions verify `Ctrl+Shift+C` acts only from the task editor, copies from its preview, and leaves the clipboard untouched when the preview is stale. Git picker tests cover per-scope pending choices, refresh, changed path/status, read errors, disabled empty states and cancel-without-write. Other checks cover deferred directory changes, per-role resets, draft matching, filtered or concurrent draft deletion and read-only review. A disposable Git repository with 34 long Unicode paths was exercised in a native 540 × 380 dialog: horizontal/vertical scrolling, refresh position, scoped staged/worktree selection, `Enter` confirmation, stale-entry warnings, light/dark themes and linked-file removal. Main workbench checks also ran at 1240 × 794 and 920 × 620.

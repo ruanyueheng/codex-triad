@@ -3,16 +3,14 @@ import argparse
 import json
 import os
 from pathlib import Path
-import queue
 import shutil
 import sys
-import time
 import urllib.request
-from collections import deque
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from codex_triad.evidence import verify_runtime
 from codex_triad.appserver import Client
+from codex_triad.runtime import observe_turn
 from codex_triad.installer import _previous_settings, _read_state
 from codex_triad.storage import assert_safe_paths, _restrict_windows_temp
 from codex_triad import __version__
@@ -66,39 +64,8 @@ def main():
             turn = client.call("turn/start", {"threadId": root_id, "input": [{"type": "text", "text": prompt}],
                 "model": settings.main_model, "effort": settings.main_effort, "multiAgentMode": "explicitRequestOnly"})
             active = (root_id, turn["turn"]["id"])
-            deadline = time.monotonic() + 240
-            pending = deque(client.events)
-            events = []
-            while pending or time.monotonic() < deadline:
-                try: message = pending.popleft() if pending else client.receive()
-                except queue.Empty: continue
-                events.append(message)
-                params = message.get("params", {})
-                if (message.get("method") == "turn/completed" and params.get("threadId") == root_id
-                        and params.get("turn", {}).get("id") == active[1]):
-                    active = None
-                    break
-            if active: raise TimeoutError("Runtime test exceeded 240 seconds")
-            children = client.call("thread/list", {"parentThreadId": root_id, "limit": 100})
-            safe_events = []
-            for event in events:
-                params = event.get("params", {})
-                if params.get("threadId") != root_id:
-                    continue
-                if event.get("method") == "turn/completed":
-                    if params.get("turn", {}).get("id") == turn["turn"]["id"]:
-                        safe_events.append(event)
-                elif (params.get("turnId") == turn["turn"]["id"]
-                      and params.get("item", {}).get("type") == "subAgentActivity"):
-                    safe_events.append(event)
-            # Keep only protocol metadata needed by the offline verifier; exclude prompts, config and credentials.
-            for event in safe_events:
-                if event.get("method") == "turn/completed":
-                    turn_data = event["params"]["turn"]
-                    event["params"]["turn"] = {k: turn_data.get(k) for k in ("id", "status")}
-            bundle = {"schema_version": 1, "root": {"model": started["model"], "thread": {"id": root_id}},
-                "children": {"data": [{k: t.get(k) for k in ("id", "agentRole", "model", "parentThreadId")} for t in children.get("data", [])]},
-                "notifications": safe_events}
+            bundle, _ = observe_turn(client, started, active[1], timeout=240)
+            active = None
             evidence = output / "evidence.json"
             evidence.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
             result = verify_runtime(evidence, settings)

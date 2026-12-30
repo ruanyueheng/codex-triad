@@ -12,7 +12,7 @@ from .benchmark import BenchmarkError, summarize
 from .installer import InstallationError, install, uninstall
 from .templates import EFFORTS, Settings
 from .storage import recover
-from .evidence import EvidenceError, verify_runtime
+from .evidence import EXAMPLE, EvidenceError, verify_runtime
 from .models import ModelSelectionError, ROLE_FAMILIES, choose_settings, discover_models, latest_model
 from .installer import _previous_settings, _read_state, _validate_settings
 from .storage import assert_safe_paths
@@ -76,11 +76,15 @@ def make_parser() -> argparse.ArgumentParser:
     remove.add_argument("--project", type=Path, default=Path.cwd())
     remove.add_argument("--dry-run", action="store_true")
     remove.add_argument("--recover", action="store_true", help="Restore an interrupted transaction only; do not uninstall")
-    report = subs.add_parser("report", help="Summarize user-recorded offline evaluation CSV; no model calls")
+    report = subs.add_parser("report", help="Check a runtime record or summarize evaluation CSV offline")
     source = report.add_mutually_exclusive_group(required=True)
     source.add_argument("--csv", type=Path, help="Measured experiment rows")
     source.add_argument("--runtime-evidence", type=Path, help="Validate supplied App Server role/thread/model records offline")
-    report.add_argument("--json", action="store_true", help="Print machine-readable summary")
+    source.add_argument("--example", dest="runtime_evidence", action="store_const", const=EXAMPLE,
+                        help="Check the bundled historical example offline")
+    output = report.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="Print machine-readable summary")
+    output.add_argument("--markdown", action="store_true", help="Print a verified role timeline without IDs or paths")
     report.add_argument("--paired", action="store_true", help="Require matched baseline/triad CSV runs with frozen provenance and acceptance commands")
     report.add_argument("--project", type=Path, help="Read this project's model assignment for runtime evidence verification")
     return parser
@@ -177,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "report":
             if args.paired and not args.csv:
                 raise BenchmarkError("--paired requires --csv")
+            if args.markdown and not args.runtime_evidence:
+                raise EvidenceError("--markdown requires --runtime-evidence")
             if args.runtime_evidence:
                 settings = Settings()
                 if args.project:
@@ -186,6 +192,11 @@ def main(argv: list[str] | None = None) -> int:
                     if settings is None:
                         raise EvidenceError("No model assignment found in the target project")
                 result = verify_runtime(args.runtime_evidence, settings)
+                if args.markdown:
+                    from .workbench import Timeline
+                    timeline = Timeline.from_verified(result, args.project is not None)
+                    print(timeline.markdown(example=args.runtime_evidence.resolve() == EXAMPLE))
+                    return 0
                 print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else
                       "PASS: three role threads and runtime models, overlapping workers, advisor after workers. Backend identity UNKNOWN.")
                 return 0

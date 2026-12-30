@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-triad"
-version = "0.2.0a7"
-description = "Safe project-local three-tier Codex subagent configuration and diagnostics"
+version = "0.2.0a10"
+description = "Scope Git reviews, configure Codex roles and replay verified agent activity in a local workbench or CLI"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
 authors = [{name = "Codex Triad contributors"}]
-keywords = ["codex", "subagent", "multi-agent", "orchestration", "openai"]
+keywords = ["codex", "subagent", "multi-agent", "code-review", "git", "openai"]
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
 
 [project.urls]
@@ -25,8 +25,12 @@ codex-triad = "codex_triad.cli:main"
 [project.gui-scripts]
 codex-triad-gui = "codex_triad.gui:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["codex_triad", "codex_triad.examples"]
+package-dir = {codex_triad = "src/codex_triad", "codex_triad.examples" = "evaluation"}
+include-package-data = false
 
 [tool.setuptools.package-data]
-codex_triad = ["assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png"]
+"codex_triad.examples" = ["cli-runtime-20261023.json"]
+codex_triad = ["assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png",
+               "assets/solo.png", "assets/solo-dark.png"]

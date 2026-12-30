@@ -53,7 +53,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_template_fields_block_both_preview_and_launch_but_not_unrelated_brackets(self):
         for name, (mode, text) in TEMPLATES.items():
             task = Task(text, mode)
-            if name == "审查改动":
+            if name in ("审查改动", "读懂项目"):
                 self.assertIn("read-only", task.prompt(self.project))
                 continue
             for method in (task.command, task.prompt):
@@ -162,6 +162,23 @@ class WorkbenchTests(unittest.TestCase):
         with self.assertRaises(InstallationError):
             a.preview(dict.fromkeys(ROLES, "model id"), a.efforts, "3")
         self.assertEqual([], list(self.project.iterdir()))
+
+    def test_timeline_and_safe_summary_share_one_verified_snapshot(self):
+        path = Path(__file__).resolve().parents[1] / "evaluation/cli-runtime-20261023.json"
+        with patch.object(Path, "read_text", side_effect=[path.read_text(encoding="utf-8-sig"), "{}"]) as read:
+            inspection = Timeline.inspect(path)
+            data = Timeline.from_verified(inspection["verification"], inspection["installed"])
+            summary = data.markdown()
+            read.assert_called_once()
+        self.assertEqual(inspection["collaboration_status"], "PASS")
+        self.assertNotIn("historical example", summary)
+        self.assertNotIn(str(data.origin), summary)
+        self.assertNotIn(data.main, summary)
+        for role in data.roles.values():
+            self.assertNotIn(role["thread_id"], summary)
+            self.assertNotIn(role["model"], summary)
+        self.assertIn("2.746 s", summary)
+        self.assertIn("8.503 s", summary)
 
     def test_runtime_timeline_uses_the_verified_activities_only(self):
         record = Path(__file__).resolve().parents[1] / "evaluation/cli-runtime-20261023.json"

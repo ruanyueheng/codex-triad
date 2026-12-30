@@ -10,7 +10,9 @@ from pathlib import Path
 
 GUI_RESOURCES = ("gui.py", "gui_widgets.py", "gui_theme.py", "gui_settings.py", "gui_report.py", "gui_drafts.py",
                  "gui_templates.py", "task_templates.py", "git_status.py", "workbench.py",
-                 "assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png")
+                 "gui_review.py", "review.py", "runtime.py",
+                 "assets/icons.png", "assets/icons-dark.png", "assets/team.png", "assets/team-dark.png",
+                 "assets/solo.png", "assets/solo-dark.png")
 
 
 def main():
@@ -41,10 +43,14 @@ def main():
         inspect_gui = ("from codex_triad import workbench, task_templates\n"
                        "from pathlib import Path\n"
                        "d = Path(workbench.__file__).parent\n"
+                       "from codex_triad.evidence import EXAMPLE\n"
+                       "assert workbench.Timeline.read(EXAMPLE).overlap == 2746\n"
                        f"assert all((d / p).is_file() for p in {GUI_RESOURCES!r})\n"
                        "try:\n    import tkinter\nexcept ImportError:\n    pass\n"
                        "else:\n    from codex_triad.gui import TaskWindow\n")
         run("-c", inspect_gui)
+        summary = run("-m", "codex_triad", "report", "--example", "--markdown").stdout
+        assert "historical example" in summary
         assert "--check-models" in run("-m", "codex_triad", "doctor", "--help").stdout
         console = python.parent / ("codex-triad.exe" if os.name == "nt" else "codex-triad")
         graphical = python.parent / ("codex-triad-gui.exe" if os.name == "nt" else "codex-triad-gui")
@@ -89,6 +95,7 @@ def main():
         skill("smoke", "--phase", "workers")
         skill("smoke", "--phase", "advisor")
         skill("report", "--runtime-evidence", str(bundle / "evaluation" / "cli-runtime-20261023.json"), "--json")
+        assert skill("report", "--example", "--markdown").stdout == summary
         skill("uninstall", "--project", str(target), "--dry-run")
         assert (target / ".codex" / "triad-state.json").exists()
         skill("uninstall", "--project", str(target))

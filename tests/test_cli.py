@@ -76,6 +76,25 @@ class CliTests(unittest.TestCase):
         self.assertFalse((self.root / "AGENTS.md").exists())
         self.assertEqual(self.run_cli("init", "--project", str(self.root), "--recover", "--dry-run").returncode, 2)
 
+    def test_markdown_requires_verified_runtime_and_omits_identifiers(self):
+        sample = Path(__file__).resolve().parents[1] / "evaluation/cli-runtime-20261023.json"
+        args = ("report", "--runtime-evidence", str(sample), "--markdown")
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("historical example", result.stdout)
+        self.assertEqual(self.run_cli("report", "--example", "--markdown").stdout, result.stdout)
+        self.assertIn("| Advisor | 16.341 s | 26.619 s | 10.278 s |", result.stdout)
+        self.assertNotIn("gpt-", result.stdout)
+        self.assertNotIn(str(sample), result.stdout)
+        self.assertNotIn(json.loads(sample.read_bytes())["root"]["thread"]["id"], result.stdout)
+        self.assertEqual(self.run_cli(*args, "--json").returncode, 2)
+        self.assertEqual(self.run_cli("report", "--csv", "x.csv", "--markdown").returncode, 2)
+        bad = self.root / "bad.json"
+        bad.write_text("{}")
+        failed = self.run_cli("report", "--runtime-evidence", str(bad), "--markdown")
+        self.assertEqual(failed.returncode, 2)
+        self.assertNotIn("checks passed", failed.stdout)
+
     def test_runtime_evidence_error_has_no_traceback(self):
         path = self.root / "bad-evidence.json"
         path.write_text("[]")

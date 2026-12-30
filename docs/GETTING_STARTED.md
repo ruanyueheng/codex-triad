@@ -4,6 +4,62 @@ Use the graphical workbench to prepare tasks and configure roles, or use the CLI
 
 图形工作台支持任务编辑和角色配置。也可以用 CLI 配置和诊断项目，用 skill 指导 Codex 分工。安装本身不会启动 Agent。
 
+## Replay the offline example / 离线协作回放
+
+Run from the checkout or the extracted skill folder. The first command also works as `codex-triad report --example --markdown` after wheel installation. Both examples work offline without configuring a target project.
+
+```bash
+python scripts/triad.py report --example --markdown
+python scripts/triad_gui.pyw
+```
+
+按 `Ctrl+3` 打开协作复盘。点击“开始回放”，或直接点击工作台左下方的“回放协作示例”。拖动时间线可定位，聚焦图表后按空格可暂停或继续，左右方向键逐个跳转到角色开始或结束的时刻，`Home` 和 `End` 分别跳到开头和结尾。小窗口收起示例卡片时，协作复盘入口和快捷键仍可用。
+
+Press `Ctrl+3` and choose **开始回放**. Drag the playhead, or focus the timeline and use Space, Left, Right, Home and End. **导入运行记录** opens an evidence file. **复制 Markdown** copies a table of relative times after all checks pass. The bundled example uses its original model assignments independently of your open project.
+
+| Historical check / 历史样本 | What the time measures / 时间含义 |
+|---|---|
+| 26.619 s | First worker start to advisor completion · 首位工作者开始至顾问完成，范围仅覆盖子线程 |
+| 2.746 s | Time when both workers were active · 两位工作者同时执行的时长 |
+| 8.503 s | Last worker finish to advisor start · 最后一位工作者结束至顾问启动，主线程在此期间做了什么未知 |
+
+Import `evidence.json` from the [opt-in collector](CLI_NATIVE_VERIFICATION.md). A normal launch does not create this record. The GUI compares imports to the selected project's Triad installation or uses historical defaults if no assignment is available. An unreadable project leaves collaboration unchecked. The CLI requires an installed assignment when you specify `--project`.
+
+```bash
+python scripts/triad.py report --runtime-evidence /private/evidence.json --project /path/to/project --markdown
+```
+
+导入[主动采集](CLI_NATIVE_VERIFICATION.md)得到的 `evidence.json`。普通启动不会自动记录。未选项目或没有安装记录时，图形界面使用内置默认模型。项目设置不可读时，仅显示能从记录得出的主回合状态。命令行显式提供 `--project` 时必须存在安装记录。核验失败或记录不完整时不会生成可分享的时间表。Markdown 使用固定的角色名和相对用时，不含原始路径、对话、线程 ID 或模型名。`--json` 包含运行标识，请单独保管。
+
+## Monitored review
+
+### 从审查到修复
+
+1. 选定可信项目，在编辑器选择“只做审查”并描述目标。要限定改动，按 `Ctrl+G`，勾选文件并确认。以子目录为项目时，所有路径相对于该子目录。跨目录移入或移出只显示范围内的新增或删除。
+2. 按 `Ctrl+R`。先核对任务、文件和目标角色，点“查看完整指令”查看将发送的内容。只在点“开始只读审查”后调用 Codex。未安装 Triad 时请求单人审查。已安装时请求两名工作者并行检查行为和测试，再由顾问复核。客户端是否支持、是否委派以及模型访问权限均以运行结果为准。
+3. 运行窗口按本机观察到事件的时间绘图。主回合最多等待 10 分钟，连接和清理另计。“取消审查”会请求中断已知回合并关闭本次客户端。已发出的请求仍可能消耗额度。普通 `Ctrl+Enter` 终端会话保持独立。
+4. “查看复盘”直接打开本次记录。只有完整且匹配的客户端时间戳、父子关系、角色和模型能生成通过时间线。即使没有完整委派证据，也可以查看成功主回合给出的审查结果。没有可解析的结构化输出时，请核对原文。
+5. 勾选要处理的问题后点“保存修复草稿”。按 `Ctrl+Shift+D` 查看新草稿。打开和启动修复均需单独操作。修复使用自动协作模式，启动后可能写入项目。已有审查保持只读，不继承为写入授权。
+
+已有其他工具的反馈时，在空白编辑器按 `Ctrl+R`，或从审查预览选“粘贴已有发现”。选择项目内现有文件，填写问题和验收条件，可补充复现步骤。此路径可离线使用。草稿保存在用户目录，包含明文问题和路径，保存前请清理敏感内容。
+
+范围核对包括项目、关联文件、Git 路径、状态、暂存对象 ID 及所选文件的大小和修改时间等元数据。状态或文件发生变化时请重新审查。它不能检测所有内容变化。修复草稿只接受当前项目中安全且存在的普通文件。选定范围时，超出范围的路径无法直接转成修复草稿。
+
+### Session and data boundaries
+
+Use `Ctrl+G` to select Git paths, then `Ctrl+R` to preview a review. A read-only task with file references or a written scope also works. **开始只读审查** explicitly starts the installed Codex App Server. The client must confirm the project directory, an ephemeral session, read-only sandbox with network access disabled for sandboxed commands, and no interactive approvals. The provider can still receive the task and relevant code. Scope instructions guide the model and do not isolate file reads. Review only trusted projects. See [validation](VALIDATION.md) for client coverage.
+
+With a Triad installation, the prompt requests two concurrent workers followed by the advisor. Without one it requests direct review and leaves collaboration unchecked. Live bars use local observation times. **查看复盘** uses the client's role, model, relationship and timing evidence. Missing delegation, an interrupted child or a failed turn cannot produce a passing timeline. The 10-minute turn wait excludes setup and shutdown. Cancellation attempts to interrupt the known turn and closes this client. Already submitted requests can still use quota.
+
+| Action | What remains |
+| --- | --- |
+| Close the review | Triad keeps no automatic transcript or saved findings. The client and provider have their own data policies. |
+| **另存记录** | A new private JSON outside the project. It contains client model names, role and thread metadata, turn IDs, activity states and timestamps. Remove the file to discard the export. Import it with `Ctrl+3`. |
+| **复制 Markdown** after verification | Fixed labels and relative durations. The summary excludes task text, paths, model names and thread IDs. |
+| **保存修复草稿** | Only checked findings, paths, reproductions and acceptance checks enter a separate plaintext local draft. Reopen with `Ctrl+Shift+D`. Review before launching since the new Auto task can change files. |
+
+To prepare a draft offline, press `Ctrl+R` from an empty editor or choose **粘贴已有发现** at preflight. Supply an existing project file, a finding and an acceptance check. Draft creation rechecks the selected scope, Git index entries and file metadata. It does not freeze file contents. To compare your own trials, open `Ctrl+3` → **对比 CSV** and select a [paired CSV](EVALUATION.md). No benchmark runs automatically.
+
 ## Graphical task workbench
 
 **Windows x64 桌面预览版**有两种包。单文件版可直接运行 `codex-triad-<版本>-windows-x64.exe`。便携 ZIP 需完整解压，让 `Codex Triad.exe` 与 `_internal` 放在同一目录。两者均可把项目文件夹拖到程序图标上启动。按 `F1` 查看快捷键和许可说明。更换版本时请解压到新目录，避免混用不同版本的依赖。
@@ -20,10 +76,12 @@ python tools/build_windows.py
 在源码目录运行 `python scripts/triad.py gui --project PATH`，或在 Windows 双击 `scripts/triad_gui.pyw`。安装 wheel 后也可运行 `codex-triad-gui`。图形界面使用 Python 自带的 Tk；没有 Tk 的精简 Python 环境仍可使用原有 CLI。
 
 1. 选择项目目录。右侧显示项目文件里的模型。未配置角色时也可以继续，实际模型和分工以 Codex 会话为准。
-2. 写下任务，或选用修复问题、开发功能、审查改动、补充测试四种快捷模板。编辑区会显示待填项数。点击高亮字段，或用 `Tab` 和 `Shift+Tab` 前后切换。填完才能预览、复制或启动，未完成的任务也能保存为草稿。
+2. 空白编辑器中的“读懂项目”会填入一份只读导览任务，等待你预览、复制或启动。也可以直接写任务，或选用修复问题、开发功能、审查改动、补充测试四种快捷模板。点击高亮字段，或用 `Tab` 和 `Shift+Tab` 前后切换。填完才能预览、复制或启动，未完成的任务也能保存为草稿。
 3. 点击“关联文件”选择项目内的普通文件。指令只列出相对路径，Codex 执行时可按权限读取。审查 Git 时点击“Git 改动”，选择全部、已暂存或未暂存/未跟踪范围，再选择路径。按住 `Ctrl` 可多选，按 `Enter` 确认关联。同一窗口会分别保留各范围的选择。刷新后，路径或状态有变化的项目会取消选中并提示核对。状态中的 `M`（已修改）、`A`（新增）、`D`（删除）和 `R`（重命名）会保留。选择后自动进入只读审查，并在生成指令时重新校验所选状态。暂存审查只检查暂存 diff；未暂存审查对比工作区与索引；未跟踪文件需由 Codex 读取。Triad 只传递路径和范围，不会自动上传 diff。切换目录后须重新选择。无法安全核对的链接和共享文件会被拒绝。
-4. 选择协作方式并查看预览。自动模式让 Codex 按需分工，快速模式要求主协调独立处理，多人模式请求并行调查和审查，只做审查要求仅报告问题。
+4. 选择协作方式并查看右侧预览。自动模式让 Codex 按需分工，快速模式只显示主协调的模型，多人模式请求并行调查和审查，只做审查要求仅报告问题。点击标题旁的“收起预览”或按 `Ctrl+Shift+I` 可扩大编辑区。再次按下即可展开，任务和项目设置中的修改都会保留。
 5. 在任务编辑器中按 `Ctrl+Shift+C` 直接复制完整指令；按 `Ctrl+P` 可先预览，再用“复制指令”或 `Ctrl+Shift+C` 复制。预览期间任务有改动时，需关闭预览并重新核对后才能复制。自行粘贴到已有对话不会改变其权限；也可按 `Ctrl+Enter` 在 Codex 中启动新会话。执行任务可能消耗模型额度。
+
+按 `Ctrl+G` 打开 Git 审查，`Ctrl+F` 搜索当前路径或重命名前的路径。全选仅作用于当前列表，筛选之外的选择会保留。若存在隐藏选择，首次确认会展开完整列表，核对后再次确认才会关联。`Esc` 先清空搜索，再关闭窗口。生成指令前只复核路径和 Git 状态，文件内容可能在状态不变时发生变化。
 
 Windows 会使用新控制台，Linux 需要 `x-terminal-emulator`。没有受支持的终端启动器时（包括当前 macOS 路径），请用“复制指令”。启动审查任务会附加 `--sandbox read-only`。复制指令不会改变已有会话的权限。
 
@@ -41,9 +99,11 @@ Windows 会使用新控制台，Linux 需要 `x-terminal-emulator`。没有受�
 
 From source, run `python scripts/triad.py gui --project PATH`. Link files by relative path or choose specific Git paths in staged, working-tree/untracked, or combined scope. The picker reads local status metadata and keeps selections separate for each scope while open. Refresh keeps only entries with matching paths and status and flags any dropped selections. Press `Enter` in the list to confirm. Preview and launch revalidate the selection. It does not upload diffs automatically. Selecting a change set switches to read-only Review. Preview with `Ctrl+P` and launch with `Ctrl+Enter`. Pasting a prompt into an existing session preserves its permissions. `Ctrl+S` saves each draft as plaintext under `~/.codex-triad/drafts/`, grouped by project; the draft manager can remove one draft or all drafts for the current project after confirmation. `Ctrl+N` clears the editor after confirmation. There is no autosave. Project settings supports offline manual IDs and an explicit catalog query that may contact your provider. Check the diff and any warnings before applying project changes.
 
-Use `Tab` and `Shift+Tab` to move between highlighted fields. Press `Ctrl+Shift+C` while the task editor has focus to copy the complete prompt; `Ctrl+P` opens a preview that can also be copied with that shortcut. A stale preview stays open for review and cannot overwrite the clipboard. Open Drafts with `Ctrl+Shift+D`, then use `Ctrl+F` to search saved text, modes and paths. Press `Esc` to clear the filter. Bulk deletion is disabled while filtering and only affects drafts listed when the window opened. Template fills are isolated per template and kept only while the window is open; switching templates or cancelling a definition edit restores them. Closing warns before clearing unused values. Saved and exported templates contain definitions, never fill values. Applying one of several filled templates warns if that will clear the others; removing a field with a pending fill also requires confirmation. Project settings shows previous values and lets you revert each role or the concurrency limit separately. Confirm a project switch with `Enter` or restore the original directory with `Esc` when edits are pending.
+Press `Ctrl+Shift+I` to hide or show the preview panel on the task and project settings pages. Quick mode only shows the coordinator’s model. Use `Tab` and `Shift+Tab` to move between highlighted fields. Press `Ctrl+Shift+C` while the task editor has focus to copy the complete prompt; `Ctrl+P` opens a preview that can also be copied with that shortcut. A stale preview stays open for review and cannot overwrite the clipboard. Open Drafts with `Ctrl+Shift+D`, then use `Ctrl+F` to search saved text, modes and paths. Press `Esc` to clear the filter. Bulk deletion is disabled while filtering and only affects drafts listed when the window opened. Template fills are isolated per template and kept only while the window is open; switching templates or cancelling a definition edit restores them. Closing warns before clearing unused values. Saved and exported templates contain definitions, never fill values. Applying one of several filled templates warns if that will clear the others; removing a field with a pending fill also requires confirmation. Project settings shows previous values and lets you revert each role or the concurrency limit separately. Confirm a project switch with `Enter` or restore the original directory with `Esc` when edits are pending.
 
-The [README screenshot](workbench.jpg) shows the Windows client area of the local `0.2.0a7` preview at 1240 × 794 on December 14, 2026, using Python 3.14.6 and Tk 8.6. It uses a disposable `workspace/paperplane` project, offline `Settings()` values, a saved sample CSV task, two file references and Team mode. No Codex generation was started.
+Use **读懂项目** in an empty editor to prepare a read-only project tour. Press `Ctrl+G` for Git review, then `Ctrl+F` to search current and former paths. Select All affects only visible matches. If you have selected hidden items, the first confirmation reveals the full list. Review it and confirm again. Revalidation compares Git paths and statuses. A file's contents may still change while its status stays the same.
+
+The [workbench](workbench.jpg) and [review](review.png) were captured from `0.2.0a10` on Windows, December 30, 2026 UTC, with Python 3.14.6 and Tk 8.6. The 1240 × 794 window uses a disposable `workspace/paperplane` project. The review screenshot combines three synthetic findings with the historical role trace to show selective handoff. The [840 × 615 replay](replay.gif) shows `0.2.0a9` playing the [October 23 CLI record](../evaluation/cli-runtime-20261023.json) at approximately 4×, with a hold at the end. These captures used no model calls.
 
 ## Prerequisites
 
@@ -128,11 +188,11 @@ Build it locally with existing setuptools/wheel, or download the preview artifac
 python tools/build_release.py
 ```
 
-PowerShell example after building 0.2.0a5; choose your actual target path:
+For a local 0.2.0a10 build, substitute the path to your own project in this PowerShell example.
 
 ```powershell
 New-Item -ItemType Directory -Force 'C:\Projects\MyApp\.agents\skills'
-Expand-Archive -LiteralPath '.\dist\codex-triad-0.2.0a5-skill.zip' -DestinationPath 'C:\Projects\MyApp\.agents\skills'
+Expand-Archive -LiteralPath '.\dist\codex-triad-0.2.0a10-skill.zip' -DestinationPath 'C:\Projects\MyApp\.agents\skills'
 ```
 
 The destination `codex-triad` folder must not already exist; compare an existing skill before upgrading. On macOS/Linux, extract the same ZIP into the target's `.agents/skills/` with your archive tool. Preserve `SKILL.md`, `LICENSE`, `scripts/`, `src/`, `docs/` and `evaluation/` together. No global pip or Codex configuration change is required.

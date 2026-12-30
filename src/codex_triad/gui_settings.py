@@ -40,14 +40,14 @@ class SettingsPage:
         self.pending = None
         title = row(self.frame)
         title.pack(fill="x", pady=(13, 8))
-        label(title, "团队模型", size=17, bold=True).pack(side="left")
+        label(title, "团队模型", size=18, bold=True).pack(side="left")
         self.pending_label = label(title, size=12, bold=True, color=self.palette.amber)
         self.pending_label.pack(side="left", padx=(12, 0))
         self.lookup = Button(title, "读取模型列表", self.fetch, icon=app.art["search"], height=35, size=13, width=143)
         self.lookup.pack(side="right")
         note = "可能联网，不发起生成" if app.has_cli else "未找到 CLI，可手动填写"
         label(title, note, color=self.palette.muted, size=12).pack(side="right", padx=11)
-        form = Panel(self.frame, height=241, width=1)
+        form = Panel(self.frame, height=241, width=1, radius=13)
         form.pack(fill="both", expand=True)
         box = form.inner
         head = row(box)
@@ -56,7 +56,9 @@ class SettingsPage:
         label(head, "模型 ID  ·  可手动输入", color=self.palette.muted, size=13).pack(side="left")
         label(head, "推理强度", color=self.palette.muted, size=13, width=13).pack(side="right")
         self.variables, self.notes, self.revert = {}, {}, {}
-        for role, name in ROLES.items():
+        for index, (role, name) in enumerate(ROLES.items()):
+            if index:
+                line(box, padx=17)
             group = row(box)
             group.pack(fill="x", padx=17, expand=True)
             lane = row(group)
@@ -85,7 +87,7 @@ class SettingsPage:
         line(box, padx=17, pady=(5, 0))
         limit = row(box)
         limit.pack(fill="x", padx=17, pady=10)
-        label(limit, "并发上限", size=14, bold=True, width=12).pack(side="left")
+        label(limit, "并发上限", size=14, bold=True, width=11).pack(side="left")
         self.limit_value = tk.StringVar(limit)
         self.limit = ttk.Spinbox(limit, from_=1, to=16, width=6, font=face(14), textvariable=self.limit_value)
         self.limit.pack(side="left")
@@ -96,8 +98,9 @@ class SettingsPage:
         self.limit_value.trace_add("write", lambda *_: self.show_changes())
         info = row(self.frame)
         info.pack(fill="x", pady=(16, 0))
-        label(info, "项目配置检查", size=16, bold=True).pack(side="left")
-        Button(info, "查看详情", self.details, height=34, size=13, padding=12).pack(side="right")
+        label(info, "项目配置检查", size=17, bold=True).pack(side="left")
+        self.details_button = Button(info, "查看详情", self.details, height=34, size=13, padding=12)
+        self.details_button.pack(side="right")
         self.summary = label(info, size=13, color=self.palette.muted)
         self.summary.pack(side="left", padx=15)
         buttons = row(self.frame)
@@ -154,7 +157,7 @@ class SettingsPage:
             self.app.refresh_project()
 
     def reflect(self, role):
-        if self.app.page != "settings":
+        if self.app.page != "settings" or self.assignment is None:
             return
         model, effort = self.variables[role]
         self.app.model_vars[role].set(model.get().strip() or "请选择或输入模型")
@@ -163,7 +166,10 @@ class SettingsPage:
 
     def load(self, project, *, keep_form=False):
         issues = [c for c in self.app.checks if c.level in ("WARN", "FAIL")]
-        if not self.app.checks:
+        empty = not self.app.project.get().strip()
+        if empty:
+            status = "选择项目后自动检查"
+        elif not self.app.checks:
             status = "无法检查项目"
         elif any(c.code == "MISSING_CONFIG" for c in issues):
             status = "未配置，可在上方填写模型"
@@ -171,7 +177,8 @@ class SettingsPage:
             status = f"{len(issues)} 项需要检查"
         else:
             status = "本地配置已通过"
-        self.summary.configure(text=status, fg=self.palette.muted if issues or not self.app.checks else self.palette.accent)
+        self.details_button.set(enabled=bool(self.app.checks))
+        self.summary.configure(text=status, fg=self.palette.muted if issues or not self.app.checks else self.palette.green)
         if keep_form and self.is_current(self.assignment):
             for role in ROLES:
                 self.reflect(role)
@@ -182,6 +189,7 @@ class SettingsPage:
         self.preview_button.set(enabled=False)
         self.lookup.set(enabled=False)
         for role in ROLES:
+            self.app.roles[role].configure(text="")
             self.models[role].configure(values=(), state="disabled")
             self.models[role].set("")
             self.efforts[role].configure(values=EFFORTS, state="disabled")
@@ -189,7 +197,10 @@ class SettingsPage:
         self.limit.configure(state="disabled")
         self.limit.set("")
         if not project:
-            self.app.notify("请先选择有效的项目目录。", error=True)
+            if empty:
+                self.app.notify("选择项目目录后，即可设置模型和并发上限。")
+            else:
+                self.app.notify("请先选择有效的项目目录。", error=True)
             return
         try:
             self.assignment = Assignment.read(project)
@@ -270,7 +281,10 @@ class SettingsPage:
             self.app.commit_path()
         checks = sorted(self.app.checks, key=lambda c: ("FAIL", "WARN", "UNKNOWN", "PASS").index(c.level))
         sheet = dialog(self.app.root, "项目配置检查")
-        label(sheet, "项目配置检查", size=21, bold=True).pack(anchor="w", padx=22, pady=(20, 8))
+        head = row(sheet)
+        head.pack(fill="x", padx=22, pady=(20, 8))
+        label(head, image=self.app.art["settings"]).pack(side="left", padx=(0, 9))
+        label(head, "项目配置检查", size=21, bold=True).pack(side="left")
         label(sheet, "仅检查本地文件，未验证客户端权限、实际模型或任务执行。", color=self.palette.muted).pack(
             anchor="w", padx=22, pady=(0, 16))
         Button(sheet, "关闭", sheet.destroy).pack(side="bottom", anchor="e", padx=22, pady=15)
@@ -294,7 +308,10 @@ class SettingsPage:
             return
         sheet = dialog(self.app.root, "预览配置差异", 800, 610)
         count = sum(line.startswith("WOULD INSTALL ") for line in plan.lines)
-        label(sheet, f"配置差异   /   {count} 个文件", size=20, bold=True).pack(anchor="w", padx=22, pady=(18, 5))
+        head = row(sheet)
+        head.pack(fill="x", padx=22, pady=(18, 5))
+        label(head, "配置差异", size=21, bold=True).pack(side="left")
+        label(head, f"{count} 个文件", size=13, color=self.palette.muted).pack(side="right")
         label(sheet, str(plan.project), color=self.palette.muted, size=13, wraplength=735).pack(anchor="w", padx=22)
         warnings = any(line.startswith("WARNING ") for line in plan.lines)
         note = "部分用户配置会保留，请核对下方 WARNING。" if warnings else "请检查下方差异。仅确认后才会写入该项目。"
@@ -316,7 +333,7 @@ class SettingsPage:
                 return
             sheet.destroy()
             self.app.refresh_project()
-            self.app.notify("已写入当前项目。请检查配置结果，新会话会重新读取项目设置。")
+            self.app.notify("已写入当前项目。请检查配置结果，新会话会重新读取项目设置。", success=True)
 
         if count:
             Button(tools, "确认写入项目", apply, style="primary", bold=True).pack(side="right")

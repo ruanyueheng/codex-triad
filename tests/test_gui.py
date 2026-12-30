@@ -72,6 +72,130 @@ class WorkbenchGuiTests(unittest.TestCase):
         button.invoke()
         self.root.update()
 
+    def test_project_tour_only_prepares_a_read_only_task(self):
+        with patch("subprocess.Popen", side_effect=AssertionError("must not run")):
+            self.app.samples["读懂项目"].invoke()
+            self.root.update()
+            self.assertEqual(self.app.mode.get(), "review")
+            self.assertIn("只读导览", self.app.prompt())
+            self.assertFalse(self.app.starter.winfo_manager())
+            self.assertFalse(self.app.files or self.app.git_changes)
+            self.assertFalse(list(self.project.iterdir()))
+            self.assertFalse(list(self.home.iterdir()))
+
+    def test_offline_repair_form_never_replaces_or_launches_the_original_task(self):
+        self.app.task.insert("end", "unsaved original")
+        self.app.has_cli = False
+        target = self.project / "import.py"
+        target.touch()
+        with patch("subprocess.Popen", side_effect=AssertionError("must not run")):
+            form = self.app.review()
+            form.path.insert(0, "import.py")
+            form.issue.insert("1.0", "missing last line")
+            form.save_manual()
+            self.assertIn("验收", form.hint["text"])
+            self.assertFalse(list(self.home.iterdir()))
+            form.acceptance.insert(0, "keeps last line")
+            form.save_manual()
+            self.root.update()
+        draft = Drafts(self.project).entries()[0][2]
+        self.assertIn("missing last line", draft.text)
+        self.assertEqual(draft.files, ("import.py",))
+        self.assertEqual(self.app.task.get("1.0", "end-1c"), "unsaved original")
+        self.assertTrue(self.app.unsaved_task())
+        self.assertEqual(target.stat().st_size, 0)
+
+    def test_review_replays_current_result_and_only_saves_checked_finding(self):
+        import json
+        from codex_triad.evidence import EXAMPLE, inspect_bundle
+        from codex_triad.review import Finding, ReviewResult
+        from codex_triad.templates import Settings
+
+        bundle = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+        findings = tuple(Finding(f"{i}.py", f"issue-{i}", f"repro-{i}", f"check-{i}") for i in range(3))
+        for item in findings:
+            (self.project / item.path).touch()
+        result = ReviewResult(bundle, inspect_bundle(bundle, Settings()), "three findings", findings)
+        self.app.use_sample("审查改动")
+        self.app.set_files(tuple(f.path for f in findings), self.project)
+        original = self.app.snapshot(self.project)
+        with patch("codex_triad.gui_review.run_review", return_value=result) as review:
+            self.app.review_button.invoke()
+            self.root.update()
+            review.assert_not_called()
+            self.press("开始只读审查")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                self.root.update()
+                sheet = self.window.grab_current()
+                checks = [w for w in descendants(sheet) if isinstance(w, tk.Checkbutton)]
+                if checks:
+                    break
+                time.sleep(0.01)
+            review.assert_called_once()
+        self.assertEqual(len(checks), 3)
+        self.press("保存修复草稿")
+        self.assertFalse(Drafts(self.project).entries())
+        self.press("查看复盘")
+        viewer = self.window.grab_current()
+        self.assertIsNot(viewer, sheet)
+        self.assertIn("本次只读审查", [w["text"] for w in descendants(viewer) if isinstance(w, tk.Label)])
+        self.press("关闭")
+        self.assertIs(self.window.grab_current(), sheet)
+        checks[1].invoke()
+        self.press("保存修复草稿")
+        draft = Drafts(self.project).entries()[0][2]
+        self.assertEqual(draft.files, ("1.py",))
+        self.assertIn("issue-1", draft.text)
+        self.assertIn("check-1", draft.text)
+        self.assertNotIn("issue-0", draft.text)
+        self.assertNotIn("check-2", draft.text)
+        self.assertEqual(self.app.snapshot(self.project), original)
+
+    def test_review_cancel_waits_for_worker_and_never_shows_success(self):
+        def run(plan, cancel, progress):
+            progress((("triad_explorer", "started"),))
+            cancel.wait(2)
+            raise InterruptedError
+
+        self.app.use_sample("审查改动")
+        with patch("codex_triad.gui_review.run_review", side_effect=run):
+            form = self.app.review()
+            form.start()
+            form.close()
+            deadline = time.monotonic() + 3
+            while form.win.winfo_exists() and time.monotonic() < deadline:
+                self.root.update()
+                time.sleep(0.01)
+        self.assertFalse(form.win.winfo_exists())
+        self.assertIn("审查已取消", self.app.status.get())
+        self.assertFalse(list(self.home.iterdir()))
+
+    def test_paired_comparison_retains_failures_missing_usage_and_rejects_mismatch(self):
+        path = self.project / "runs.csv"
+        rows = ("task_id,strategy,success,elapsed_seconds,input_tokens,output_tokens,cost_usd,run_id,codex_version,"
+                "model_ids,task_snapshot,prompt_version,evidence_source,pair_id,acceptance_command,failure_reason\n"
+                "a,baseline,true,4,20,8,0.1,r1,v1,m,snapshot,p,log,pair,test,\n"
+                "a,triad,false,7,20,9,,r2,v1,m,snapshot,p,log,pair,test,timeout\n")
+        path.write_text(rows, encoding="utf-8")
+        open_report(self.app, play=True)
+        viewer = self.window.grab_current()
+        share = next(w for w in descendants(viewer) if isinstance(w, Button) and w.text == "复制 Markdown")
+        with patch("codex_triad.gui_report.filedialog.askopenfilename", return_value=str(path)):
+            self.press("对比 CSV")
+            labels = [w["text"] for w in descendants(viewer) if isinstance(w, tk.Label)]
+            for title in ("100.0%  (1/1)", "0.0%  (0/1)", "7.000 s", "未知", "0.100000"):
+                self.assertIn(title, labels)
+            self.assertFalse(share.enabled)
+            path.write_text(rows.replace("r2,v1", "r2,v2"), encoding="utf-8")
+            self.press("对比 CSV")
+            labels = [w["text"] for w in descendants(viewer) if isinstance(w, tk.Label)]
+            self.assertIn("无法配对，请检查 CSV", labels)
+            self.assertNotIn("7.000 s", labels)
+            self.assertFalse(share.enabled)
+            self.press("查看历史示例")
+            self.assertTrue(share.enabled)
+
     def test_template_tab_mode_and_preserve_existing_content(self):
         self.app.samples["开发功能"].invoke()
         self.assertEqual(self.app.mode.get(), "team")
@@ -109,6 +233,53 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertEqual(app.field_button.winfo_manager(), "")
         self.assertFalse(app.task.tag_ranges("field"))
         self.assertIn("[普通文字]", app.prompt())
+
+    def test_preview_toggle_preserves_editor_and_reflects_hidden_changes(self):
+        app = self.app
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.window.geometry("1240x794")
+        self.window.deiconify()
+        app.samples["开发功能"].invoke()
+        app.task.focus_force()
+        self.root.update()
+        width = app.task.winfo_width()
+        app.task.event_generate("<Control-Shift-I>")
+        self.root.update()
+        self.assertFalse(app.side.winfo_ismapped())
+        self.assertGreater(app.task.winfo_width(), width)
+        self.assertIs(self.window.focus_get(), app.task)
+        self.assertEqual(app.task.get("sel.first", "sel.last"), "[功能名称]")
+        self.window.geometry("920x620")
+        app.select_mode("quick")
+        app.appearance.invoke()
+        self.root.update()
+        self.assertFalse(app.side.winfo_ismapped())
+        app.preview_toggle.invoke()
+        self.root.update()
+        self.assertTrue(app.side.winfo_ismapped())
+        self.assertEqual(app.mode_badge["text"], "快速处理")
+        self.assertEqual(str(app.illustration["image"]), str(app.art.solo))
+        self.assertFalse(app.role_models["worker"].winfo_ismapped())
+        self.assertTrue(app.role_models["main"].winfo_ismapped())
+        app.show("settings")
+        app.preview_toggle.invoke()
+        app.settings.models["worker"].set("pending-worker")
+        app.settings.models["worker"].focus_force()
+        self.root.update()
+        app.settings.models["worker"].event_generate("<Control-Shift-I>")
+        self.root.update()
+        self.assertTrue(app.role_models["worker"].winfo_ismapped())
+        self.assertEqual(app.model_vars["worker"].get(), "pending-worker")
+        self.assertEqual(str(app.illustration["image"]), str(app.art.team))
+        app.show("tasks")
+        app.select_mode("team")
+        self.root.update()
+        self.assertTrue(app.role_models["worker"].winfo_ismapped())
+        self.assertNotEqual(app.model_vars["worker"].get(), "pending-worker")
+        app.task.edit_undo()
+        self.assertEqual(app.task.get("1.0", "end-1c"), "")
+        self.assertFalse(list(self.project.iterdir()))
 
     def test_appearance_survives_restart_without_resetting_task_or_model_form(self):
         app = self.app
@@ -270,6 +441,39 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertEqual(self.app.settings.models["main"].get(), "unapplied")
         self.assertEqual(list(self.project.iterdir()), [])
 
+    def test_compact_project_path_never_replaces_the_editable_value(self):
+        app = self.app
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.window.geometry("920x620")
+        self.window.deiconify()
+        app.task.focus_force()
+        self.root.update()
+        path = self.project / "a-long-directory-name-for-the-preview" / "work" / "示例项目"
+        path.mkdir(parents=True)
+        app.project.set(str(path))
+        app.commit_path()
+        self.root.update()
+        self.assertTrue(app.path_hint.winfo_ismapped())
+        self.assertIn("…", app.path_hint["text"])
+        self.assertTrue(app.path_hint["text"].endswith(path.name))
+        self.assertEqual(app.current_project(), path)
+        app.path_hint.event_generate("<Button-1>")
+        self.root.update()
+        self.assertFalse(app.path_hint.winfo_ismapped())
+        self.assertEqual(app.path_entry.get(), str(path))
+        self.assertIs(self.window.focus_get(), app.path_entry)
+        app.task.focus_force()
+        self.root.update()
+        app.project.set(str(self.project / ("long" * 30 + "项目")))
+        self.root.update()
+        self.assertTrue(app.path_hint["text"].endswith("项目"))
+        self.assertLessEqual(app.path_font.measure(app.path_hint["text"]), app.path_entry.winfo_width())
+        app.project.set(".")
+        self.root.update()
+        self.assertFalse(app.path_hint.winfo_ismapped())
+        app.cancel_path_timer()
+
     def test_switch_after_path_timer_still_requires_confirmation_on_blur(self):
         app = self.app
         other = self.project.parent / "另一项目"
@@ -332,6 +536,9 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertTrue(form.models["main"].instate(["disabled"]))
         self.assertTrue(form.limit.instate(["disabled"]))
         self.assertFalse(form.preview_button.enabled)
+        self.assertFalse(form.details_button.enabled)
+        self.assertIn("选择项目", form.summary["text"])
+        self.assertEqual(len({model.get() for model in app.model_vars.values()}), 3)
 
     def test_template_fills_survive_navigation_and_cancelled_edit_until_window_closes(self):
         library = self.app.templates()
@@ -553,6 +760,47 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertEqual(self.app.git_scope, "all")
         self.assertEqual(self.app.git_changes, (extra,))
         self.assertEqual(self.app.mode.get(), "review")
+
+    def test_git_search_matches_original_path_and_reveals_hidden_selections_before_apply(self):
+        old = GitChange("src/renamed.py", "R", " ", "old/原名.py")
+        new = GitChange("tests/new.py", "?", "?")
+        changes = (old, GitChange("README.md", " ", "M"), new)
+        self.app.show("settings")
+        with patch("codex_triad.gui.select_changes", return_value=changes) as read:
+            next(b for b in self.app.nav_items if b.text == "Git 审查").invoke()
+            sheet = self.window.grab_current()
+            search = next(w for w in descendants(sheet) if w.winfo_class() == "TEntry")
+            listing = next(w for w in descendants(sheet) if isinstance(w, tk.Listbox))
+            search.insert(0, r"OLD\原名")
+            self.assertEqual(listing.get(0, "end"), (old.display,))
+            self.press("全选")
+            search.delete(0, "end")
+            search.insert(0, "TESTS/")
+            self.press("全选")
+            self.press("关联所选并切换只读审查")
+            self.assertEqual(search.get(), "")
+            self.assertFalse(self.app.git_changes)
+            self.assertEqual(listing.curselection(), (0, 2))
+            self.press("关联所选并切换只读审查")
+            read.assert_called_once()
+        self.assertEqual(self.app.page, "tasks")
+        self.assertEqual(self.app.mode.get(), "review")
+        self.assertEqual(self.app.git_changes, (old, new))
+
+    def test_git_search_refresh_drops_hidden_stale_files_and_keeps_index_mapping(self):
+        first = GitChange("other.py", " ", "M")
+        second = GitChange("src/file.py", "M", " ")
+        with patch("codex_triad.gui.select_changes", return_value=(first, second)) as read:
+            self.app.review_changes()
+            self.press("全选")
+            sheet = self.window.grab_current()
+            search = next(w for w in descendants(sheet) if w.winfo_class() == "TEntry")
+            search.insert(0, "src/")
+            read.return_value = (GitChange(first.path, "M", " "), second)
+            self.press("刷新")
+            self.assertTrue(any("已取消选中" in w["text"] for w in descendants(sheet) if isinstance(w, tk.Label)))
+            self.press("关联所选并切换只读审查")
+        self.assertEqual(self.app.git_changes, (second,))
 
     def test_git_picker_selects_local_paths_and_rechecks_scope(self):
         def git(*args):
@@ -794,6 +1042,52 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertEqual(self.app.model_vars["main"].get(), "test-main")
         self.assertIn("keep my task", self.app.prompt())
 
+    def test_minimum_report_size_keeps_timeline_and_footer_visible(self):
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.window.deiconify()
+        self.root.update()
+        open_report(self.app)
+        sheet = self.window.grab_current()
+        sheet.geometry("660x515")
+        self.root.update()
+        close = next(w for w in descendants(sheet) if isinstance(w, Button) and w.text == "关闭")
+        timeline = next(w for w in descendants(sheet) if type(w) is tk.Canvas)
+        self.assertTrue(close.winfo_ismapped())
+        self.assertEqual(close.winfo_height(), close.winfo_reqheight())
+        self.assertGreaterEqual(timeline.winfo_height(), 130)
+        self.assertLessEqual(timeline.winfo_rooty() + timeline.winfo_height(), close.winfo_rooty())
+        self.press("关闭")
+
+    def test_offline_playback_seeks_pauses_and_stops_on_import(self):
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.window.deiconify()
+        self.root.update()
+        with patch("subprocess.Popen", side_effect=AssertionError("offline")):
+            open_report(self.app, play=True)
+            self.root.update()
+            sheet = self.window.grab_current()
+            chart = next(w for w in descendants(sheet) if type(w) is tk.Canvas)
+            self.press("暂停回放")
+            chart.focus_force()
+            self.root.update()
+            chart.event_generate("<Home>")
+            chart.event_generate("<Right>")
+            self.root.update()
+            labels = [w["text"] for w in descendants(sheet) if isinstance(w, tk.Label)]
+            self.assertIn("3.423 / 26.619 s", labels)
+            self.assertTrue(any("并行" in text and "代码探索" in text for text in labels))
+            chart.event_generate("<Button-1>", x=chart.winfo_width()//2, y=66)
+            self.root.update()
+            self.assertTrue(any("尚未启动" in w["text"] for w in descendants(sheet) if isinstance(w, tk.Label)))
+            self.press("继续播放")
+            self.press("查看历史示例")
+            self.assertFalse(chart.winfo_exists())
+            self.press("关闭")
+        self.assertFalse(list(self.project.iterdir()))
+        self.assertFalse(list(self.home.iterdir()))
+
     def test_demo_report_and_rejected_import_do_not_mix(self):
         open_report(self.app)
         self.root.update()
@@ -803,6 +1097,10 @@ class WorkbenchGuiTests(unittest.TestCase):
             return [w["text"] for w in descendants(sheet) if isinstance(w, tk.Label)]
 
         self.assertIn("2.746 s", labels())
+        with patch.object(sheet, "clipboard_clear"), patch.object(sheet, "clipboard_append") as append:
+            self.press("复制 Markdown")
+            self.assertIn("historical example", append.call_args.args[0])
+            self.assertIn("2.746 s", append.call_args.args[0])
         import json
         evidence = json.loads((Path(__file__).parents[1] / "evaluation/cli-runtime-20261023.json").read_text(encoding="utf-8-sig"))
         evidence["children"]["data"] = []
@@ -823,6 +1121,9 @@ class WorkbenchGuiTests(unittest.TestCase):
         self.assertIn("主回合状态未知", labels())
         self.assertTrue(any(value.startswith("协作记录无法核验") for value in labels()))
         self.assertNotIn("2.746 s", labels())
+        with patch.object(sheet, "clipboard_clear") as clear:
+            self.press("复制 Markdown")
+            clear.assert_not_called()
         self.press("关闭")
 
     def test_catalog_explicit_only_and_stale_results_discarded(self):

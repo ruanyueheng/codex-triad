@@ -2,7 +2,7 @@
 
 ## Scope
 
-Triad is a **generator/installer for native Codex custom agents with a graphical task launcher**. The workbench prepares a task and opens the native Codex client, or copies the task into an existing chat. It does not run the model server, intercept calls, measure actual tokens, or force event-driven delegation. Instructions in `AGENTS.md` are a *behavioral request*, not a deterministic scheduler.
+Triad configures native Codex roles and prepares tasks. The workbench can hand off a prompt, open the native terminal or start a temporary read-only review through the installed App Server. Codex executes the work. Delegation depends on the client's capabilities and the model's behavior. Triad checks observed events and summarizes user-supplied trial data.
 
 中文入口：[安全写入 ADR](ADR-001-SAFE-INSTALL.md)、[官方配置与 P2 调查](OFFICIAL_COMPATIBILITY.md)、[运行验收](RUNTIME_VERIFICATION.md)。
 
@@ -10,6 +10,9 @@ Triad is a **generator/installer for native Codex custom agents with a graphical
 
 - `cli.py`: seven commands (`gui`, `init`, `models`, `doctor`, `smoke`, `uninstall`, `report`), exit codes and output. Explicit `--recover` performs recovery only.
 - `gui.py`: optional Tk task workbench with project selection, collaboration modes, prompt preview/copy and native terminal launch.
+- `gui_review.py` and `review.py`: opt-in review preflight, cancellable background work and separate drafts for selected or pasted findings. Preflight and saving recheck the scope. The root turn status and the collaboration result remain independent.
+- `runtime.py`: allowlist lifecycle metadata from one root turn. The GUI uses temporary threads and reads metadata only for observed child IDs. The standalone collector uses a persistent smoke thread and a parent-filtered list. Review text stays separate from the evidence bundle.
+- `gui_report.py`: replay, shareable relative times and a view of validated paired CSV aggregates.
 - `workflow.py`: shared task handoff, read-only project model summary and shell-free Codex launch arguments. The native Codex client executes the task.
 
 - `templates.py`: settings, official agent fields and bounded role instructions.

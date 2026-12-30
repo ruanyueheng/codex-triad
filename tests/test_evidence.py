@@ -122,6 +122,12 @@ class EvidenceTests(unittest.TestCase):
         for b in ([], None, {"schema_version": 1}, {**self.bundle, "children": []}):
             with self.subTest(b=b), self.assertRaises(EvidenceError): self.verify(b)
 
+    def test_oversized_timestamp_cannot_reach_the_viewer(self):
+        self.bundle["notifications"][-2]["params"]["startedAtMs"] = 10**400
+        with self.assertRaises(EvidenceError):
+            self.verify(self.bundle)
+        self.assertEqual(inspect_runtime(self.path)["collaboration_status"], "INVALID")
+
     def test_missing_or_non_utf8_file_is_rejected_as_evidence_error(self):
         with self.assertRaises(EvidenceError):
             verify_runtime(self.path)

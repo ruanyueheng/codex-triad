@@ -3,10 +3,9 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import font, ttk
 
-from .gui_theme import DARK, colors
+from .gui_theme import DARK, UI, colors, corner_pixels
 
 ASSETS = Path(__file__).with_name("assets")
-UI = "Microsoft YaHei UI"
 
 
 def face(px=14, bold=False, family=UI):
@@ -29,6 +28,7 @@ def line(parent, color=None, **kw):
 class Art:
     def __init__(self, root):
         self.team = tk.PhotoImage(master=root)
+        self.solo = tk.PhotoImage(master=root)
         self.icons = {}
         self.load(root)
         root.iconphoto(True, self.icons["brand"])
@@ -37,12 +37,14 @@ class Art:
         # Replace pixels, not PhotoImage objects. Existing Labels and Canvases keep their handles.
         suffix = "-dark" if colors(root) is DARK else ""
         self.team.configure(file=ASSETS / f"team{suffix}.png")
+        self.solo.configure(file=ASSETS / f"solo{suffix}.png")
         sheet = tk.PhotoImage(master=root, file=ASSETS / f"icons{suffix}.png")
         names = ("brand auto quick team review main worker advisor tasks settings folder save drafts attach "
                  "bug code search test eye copy arrow launch down file check tasks_on settings_on cli lock report "
-                 "git moon sun keys library next success info close copy_on")
+                 "git moon sun keys library next success info close copy_on ready unavailable radio "
+                 "collapse expand worker_idle advisor_idle")
         for i, name in enumerate(names.split()):
-            size = 40 if i < 8 else 20
+            size = 40 if i < 8 or name.endswith("_idle") else 20
             x, y = 40 * i + (40 - size) // 2, (40 - size) // 2
             if name not in self.icons:
                 self.icons[name] = tk.PhotoImage(master=root, width=size, height=size)
@@ -53,14 +55,33 @@ class Art:
         return self.icons[name]
 
 
+def _corners(canvas, radius, fill, border, width):
+    """Rasterize only four small corners, shared by all like controls in a window.
+
+    Tk's canvas polygons have aliased edges on Windows. Blend the two circular
+    boundaries against the parent in PPM so the offline app still needs only Tk.
+    """
+    root = canvas.winfo_toplevel()
+    cache = root.__dict__.setdefault("_corners", {})
+    background = canvas["bg"]
+    key = radius, fill, border, width, background
+    if key not in cache:
+        rows = corner_pixels(radius, fill, border, width, background)
+        header = f"P6 {radius} {radius} 255\n".encode("ascii")
+        cache[key] = [tk.PhotoImage(master=root, format="PPM", data=header + b"".join(
+            b"".join(row[::dx]) for row in rows[::dy])) for dy in (1, -1) for dx in (1, -1)]
+    return cache[key]
+
+
 def rounded(c, w, h, radius, fill, border, width=1):
     c.delete("box")
-    # Use integer insets. Tk rounds half-pixels inconsistently on scaled Windows displays.
-    a = 1
-    x, y = w - 1, h - 1
     r = min(radius, w // 2, h // 2)
-    points = (a+r, a, x-r, a, x, a, x, a+r, x, y-r, x, y, x-r, y, a+r, y, a, y, a, y-r, a, a+r, a, a)
-    c.create_polygon(*points, smooth=True, splinesteps=16, fill=fill, outline=border, width=width, tags="box")
+    if r < width:
+        return
+    c.create_rectangle(0, 0, w, h, fill=border, outline="", tags="box")
+    c.create_rectangle(width, width, w-width, h-width, fill=fill, outline="", tags="box")
+    for image, (x, y) in zip(_corners(c, r, fill, border, width), ((0, 0), (w-r, 0), (0, h-r), (w-r, h-r))):
+        c.create_image(x, y, image=image, anchor="nw", tags="box")
     c.tag_lower("box")
 
 
@@ -81,7 +102,7 @@ class Panel(tk.Canvas):
 
     def outline(self, color):
         self.border = color
-        self.itemconfigure("box", outline=color)
+        self.draw()
 
     def recolor(self, replace):
         self.fill = replace.get(self.fill, self.fill)
@@ -89,30 +110,44 @@ class Panel(tk.Canvas):
         self.draw()
 
 
-def button_colors(style, p):
+def badge(parent, text="", *, image=None, fill=None, color=None, size=12, bold=False, height=26):
+    """A non-interactive caption. Keep it a Label so live text and theme changes are native."""
+    p = colors(parent)
+    bg = fill or p.tint
+    shell = Panel(parent, fill=bg, border=bg, height=height, radius=7, width=1)
+    caption = label(shell.inner, text, size=size, bold=bold, color=color or p.accent, image=image or "", compound="left")
+    caption.pack(expand=True, fill="x")
+    caption.configure(anchor="center")
+    shell.configure(width=caption.winfo_reqwidth() + 22)
+    return shell, caption
+
+
+def button_colors(style, p, background):
     # Background, text, border and hover for each action type.
     return {
         "normal": (p.surface, p.ink, p.line, p.hover),
         "primary": (p.primary, "#ffffff", p.primary, p.pressed),
         "tint": (p.tint, p.accent, p.tint, p.select),
-        "flat": (p.surface, p.muted, p.surface, p.hover),
-        "link": (p.surface, p.accent, p.surface, p.tint),
-        "nav": (p.nav, p.ink, p.nav, p.line),
-        "active": (p.surface, p.accent, p.line, p.surface),
-        "danger": (p.danger, p.red, p.danger, p.line),
+        "flat": (background, p.muted, background, p.hover),
+        "link": (background, p.accent, background, p.tint),
+        "nav": (background, p.ink, background, p.line),
+        "active": (p.tint, p.accent, p.tint, p.select),
+        "danger": (p.danger, p.red, p.danger, p.hover),
     }[style]
 
 
 class Button(tk.Canvas):
     def __init__(self, parent, text, command, *, icon=None, end=None, style="normal", size=14,
-                 bold=False, height=40, padding=15, width=None, **kw):
+                 bold=False, height=40, padding=15, width=None, radius=9, shortcut="", **kw):
         self.font = font.Font(root=parent, font=face(size, bold))
         self.style, self.text, self.icon, self.end = style, text, icon, end
         self.command, self.enabled, self.hover = command, True, False
         self.navigation = style in ("nav", "active")
+        self.radius, self.shortcut = radius, shortcut
+        self.pressed = False
         self.icon_only = False
         self.tip = self.tip_id = None
-        self.gap = 12 if self.navigation else 6
+        self.gap = 10 if self.navigation else 6
         width = width or self.content_width() + padding * 2
         super().__init__(parent, height=height, width=width, bg=parent["bg"], takefocus=True,
                          highlightthickness=0, bd=0, cursor="hand2", **kw)
@@ -121,7 +156,7 @@ class Button(tk.Canvas):
         self.bind("<Leave>", lambda e: self.highlight(False))
         self.bind("<FocusIn>", self.draw)
         self.bind("<FocusOut>", self.draw)
-        self.bind("<Button-1>", lambda e: self.focus_set())
+        self.bind("<Button-1>", self.press)
         self.bind("<ButtonRelease-1>", self.release)
         if self.navigation:
             self.bind("<Unmap>", self.hide_tip)
@@ -129,8 +164,17 @@ class Button(tk.Canvas):
         for key in ("<space>", "<Return>"):
             self.bind(key, self.invoke)
 
+    def press(self, event):
+        if self.enabled:
+            self.pressed = True
+            self.focus_set()
+            self.draw()
+
     def release(self, event):
-        if 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+        pressed = self.pressed
+        self.pressed = False
+        self.draw()
+        if pressed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
             self.invoke()
 
     def invoke(self, event=None):
@@ -183,27 +227,33 @@ class Button(tk.Canvas):
         self.delete("all")
         w, h = self.winfo_width(), self.winfo_height()
         p = colors(self)
-        fill, fg, border, hover = button_colors(self.style, p)
+        fill, fg, border, hover = button_colors(self.style, p, self["bg"])
         if not self.enabled:
-            fill, fg, border = p.hover, p.muted, p.line
+            fill, fg, border = p.hover, p.muted, p.hover
         elif self.hover:
             fill = hover
+            if self.style != "normal":
+                border = hover
+        if self.enabled and self.pressed:
+            fill = border = p.pressed if self.style == "primary" else p.select
         focus = self.focus_get() == self and self.enabled
         if focus:
             border = p.focus
-        rounded(self, w, h, 12, fill, border, 2 if focus else 1)
-        if self.style == "active":
-            self.create_line(3, h//2-8, 3, h//2+8, fill=p.primary, width=3, capstyle="round")
+        if fill != self["bg"] or border != fill:
+            rounded(self, w, h, self.radius, fill, border, 2 if focus else 1)
         if self.icon_only:
             self.create_image(w//2, h//2, image=self.icon)
             return
-        x = 16 if self.navigation else (w - self.content_width()) // 2
+        x = 15 if self.navigation else (w - self.content_width()) // 2
         if self.icon:
             self.create_image(x, h // 2, anchor="w", image=self.icon)
             x += self.icon.width() + self.gap
         self.create_text(x, h // 2, anchor="w", fill=fg, text=self.text, font=self.font)
         if self.end:
             self.create_image(x+self.font.measure(self.text)+self.gap, h // 2, anchor="w", image=self.end)
+        if self.shortcut:
+            self.create_text(w-12, h//2, anchor="e", text=self.shortcut, font=face(12, family="Segoe UI"),
+                             fill=p.accent if self.style == "active" else p.muted)
 
     def recolor(self, replace):
         self.draw()
@@ -227,8 +277,9 @@ def dialog(root, title, w=740, h=560):
 def path_list(parent, *, padx, pady):
     """Keep full project-relative paths reachable even at the minimum dialog size."""
     p = colors(parent)
-    area = row(parent, p.bg)
-    area.pack(fill="both", expand=True, padx=padx, pady=pady)
+    panel = Panel(parent, fill=p.bg, border=p.bg, radius=13, width=1, height=1)
+    panel.pack(fill="both", expand=True, padx=padx, pady=pady)
+    area = panel.inner
     area.columnconfigure(0, weight=1)
     area.rowconfigure(0, weight=1)
     items = tk.Listbox(area, selectmode="extended", exportselection=False, bg=p.bg, fg=p.ink,
@@ -254,18 +305,41 @@ def path_list(parent, *, padx, pady):
     return items
 
 
+def auto_scrollbar(widget):
+    """Reveal the scrollbar only when the packed text or list has hidden rows."""
+    bar = ttk.Scrollbar(widget.master, command=widget.yview)
+
+    def scroll(first, last):
+        bar.set(first, last)
+        if float(first) == 0 and float(last) == 1:
+            bar.pack_forget()
+        elif not bar.winfo_manager():
+            bar.pack(side="right", before=widget, fill="y", padx=(0, 2), pady=5)
+
+    widget.configure(yscrollcommand=scroll)
+
+
+def scroll_text(parent, *, family=UI, **kw):
+    p = colors(parent)
+    panel = Panel(parent, fill=p.bg, border=p.bg, width=1, height=1, radius=14)
+    panel.pack(fill="both", expand=True, padx=22 if isinstance(parent, tk.Toplevel) else 0)
+    body = panel.inner
+    text = tk.Text(body, bg=p.bg, fg=p.ink, insertbackground=p.accent, selectbackground=p.select,
+                   selectforeground=p.ink, wrap="word", font=face(14, family=family), padx=12, pady=10,
+                   bd=0, highlightthickness=0, width=1, height=1, spacing2=2, **kw)
+    text.pack(fill="both", expand=True)
+    auto_scrollbar(text)
+    if kw.get("undo"):
+        text.bind("<FocusIn>", lambda e: panel.outline(p.focus))
+        text.bind("<FocusOut>", lambda e: panel.outline(p.bg))
+    return text
+
+
 def reader(parent, content, *, diff=False):
     p = colors(parent)
-    body = row(parent, p.bg)
-    body.pack(fill="both", expand=True)
-    text = tk.Text(body, bg=p.bg, fg=p.ink, selectbackground=p.select, selectforeground=p.ink, wrap="word", font=face(14, family="Consolas"),
-                   padx=16, pady=14, bd=0, highlightthickness=0, width=1, height=1, spacing2=2)
-    bar = ttk.Scrollbar(body, command=text.yview)
-    text.configure(yscrollcommand=bar.set)
-    bar.pack(side="right", fill="y")
-    text.pack(fill="both", expand=True)
+    text = scroll_text(parent, family="Consolas")
     if diff:
-        text.tag_configure("add", foreground=p.accent, background=p.tint)
+        text.tag_configure("add", foreground=p.green, background=p.bg)
         text.tag_configure("remove", foreground=p.red, background=p.danger)
         text.tag_configure("title", foreground=p.blue, font=face(14, True, "Consolas"))
         for value in content.splitlines(keepends=True):

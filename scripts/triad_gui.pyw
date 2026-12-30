@@ -14,7 +14,7 @@ def self_test():
     import tkinter as tk
     from codex_triad.gui import LICENSES, MODES
     from codex_triad.gui_drafts import DraftWindow
-    from codex_triad.gui_report import EXAMPLE
+    from codex_triad.gui_report import EXAMPLE, open_report
     from codex_triad.gui_theme import DARK, LIGHT, switch_palette
     from codex_triad.gui_templates import TemplateWindow
     from codex_triad.task_templates import TemplateLibrary
@@ -32,6 +32,11 @@ def self_test():
                     raise RuntimeError("Missing packaged license file")
         if app.project.get() or app.health["text"] != "尚未选择项目":
             raise RuntimeError("Unexpected project at startup")
+        if not app.example or "2.746 s" not in Timeline.read(EXAMPLE).markdown(example=True):
+            raise RuntimeError("Missing offline replay")
+        open_report(app, play=True)
+        root.update()
+        root.grab_current().destroy()
         with TemporaryDirectory(prefix="Triad 示例 ") as folder:
             project = Path(folder) / "项目"
             project.mkdir()
@@ -77,11 +82,18 @@ def self_test():
                 raise RuntimeError("Template values did not survive switching back")
             template_window.win.destroy()
             app.task.delete("1.0", "end")
-            app.samples["审查改动"].invoke()
+            app.samples["读懂项目"].invoke()
             if "Collaboration mode: review" not in app.prompt() or any(project.iterdir()):
                 raise RuntimeError("Cannot prepare a read-only task in a clean project")
-        if not EXAMPLE or not Timeline.read(EXAMPLE).roles:
-            raise RuntimeError("Missing offline example")
+            review = app.review()
+            if review.plan:
+                review.manual()
+            review.issue.insert("1.0", "offline finding")
+            review.issue.delete("1.0", "end")
+            review.close()
+            if app.mode.get() != "review" or any(project.iterdir()):
+                raise RuntimeError("Closing review changed the task or project")
+        root.update()
         if errors:
             raise errors[0]
     finally:

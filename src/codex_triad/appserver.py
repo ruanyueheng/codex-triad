@@ -9,7 +9,8 @@ from contextlib import suppress
 
 class Client:
     def __init__(self, executable, project, environment, stderr):
-        self.process = subprocess.Popen([executable, "app-server", "--listen", "stdio://", "-c", "features.hooks=false",
+        command = executable if isinstance(executable, list) else [executable]
+        self.process = subprocess.Popen([*command, "app-server", "--listen", "stdio://", "-c", "features.hooks=false",
             "-c", "features.apps=false", "-c", "features.plugins=false"],
             cwd=project, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
             text=True, encoding="utf-8", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -49,16 +50,20 @@ class Client:
         if self.failure is not None:
             raise self.failure
         if "method" in message and "id" in message:
-            self.send({"id": message["id"], "error": {"code": -32601, "message": "Interactive approvals are unavailable in this read-only smoke test"}})
+            self.send({"id": message["id"], "error": {"code": -32601, "message": "Interactive requests are disabled"}})
         return message
 
-    def call(self, method, params):
+    def call(self, method, params, *, cancel=None, timeout=45):
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError(method)
         self.counter += 1
         request_id = self.counter
         self.send({"id": request_id, "method": method, "params": params})
-        deadline = time.monotonic() + 45
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            try: message = self.receive()
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError(method)
+            try: message = self.receive(timeout=0.25 if cancel is not None else 1)
             except queue.Empty: continue
             if "method" not in message and message.get("id") == request_id:
                 if ("result" in message) == ("error" in message):

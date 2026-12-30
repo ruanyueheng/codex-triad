@@ -20,6 +20,12 @@ For suspected secrets exposure, unsafe file overwrites or permission bypass, use
 - Mutations use an OS lock, snapshot checks, atomic replacement and a local recovery journal. The temporary `.codex/.triad-transaction.json` contains before/after data in base64, **not encryption**; it may include private project configuration. Never upload or commit it. Normal completion deletes it; interrupted operations require explicit `--recover`. Windows staging/new files use a protected owner-only DACL before data is written; existing targets use ReplaceFileW to preserve their DACL. A different runtime identity needs explicitly configured access. Protect the project directory.
 - Symlinks, Windows reparse points/junctions, hardlinks and non-ordinary target files are rejected. The lock coordinates Triad processes, not arbitrary external writers. Power-loss durability, network filesystems and hostile path-swap races are not guaranteed. See [ADR-001](docs/ADR-001-SAFE-INSTALL.md).
 
+## Monitored reviews
+
+Only start a review on a trusted project. `Ctrl+R` opens a preview or an offline form. Starting the review sends a task to the configured Codex client, which can send code to a provider. Triad checks the temporary session, working directory, read-only sandbox, disabled command network access and approval setting before sending the prompt. The selected Git paths are instructions to the model, not containment for reads. Client configuration, external tools and provider retention policies still apply.
+
+Treat findings as untrusted. Inspect the affected files and acceptance checks before launching a repair. Explicitly saved drafts contain plaintext issue descriptions and paths. Private metadata JSON contains model names and thread identifiers. For a public pull request, use the verified Markdown summary. No review action sends a message to GitHub.
+
 ## Critical limitations
 
 1. Custom subagents **inherit their parent's sandbox and approval settings**; instructions saying "read only" are **not a security sandbox**.

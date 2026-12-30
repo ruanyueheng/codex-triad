@@ -4,27 +4,13 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .gui_theme import colors
-from .gui_widgets import Button, dialog, face, label, line, row
+from .gui_widgets import Button, auto_scrollbar, badge, dialog, face, label, line, row, scroll_text
 from .storage import InstallationError
 from .task_templates import EXAMPLES, TaskTemplate, TemplateLibrary, draft_template
 from .workbench import PLACEHOLDERS
 from .workflow import WorkflowError
 
 ERRORS = (ValueError, OSError, RuntimeError, InstallationError)
-
-
-def _text(parent, **kw):
-    p = colors(parent)
-    body = row(parent, p.bg)
-    body.pack(fill="both", expand=True)
-    text = tk.Text(body, font=face(14), bd=0, highlightthickness=0, insertbackground=p.accent,
-                   fg=p.ink, bg=p.bg, selectbackground=p.select, selectforeground=p.ink, wrap="word", width=1, height=1, padx=14, pady=10,
-                   spacing3=4, **kw)
-    bar = ttk.Scrollbar(body, command=text.yview)
-    bar.pack(side="right", fill="y")
-    text.configure(yscrollcommand=bar.set)
-    text.pack(fill="both", expand=True)
-    return text
 
 
 class TemplateWindow:
@@ -80,7 +66,7 @@ class TemplateWindow:
             child.destroy()
         header = row(self.page)
         header.pack(fill="x", padx=24, pady=(18, 14))
-        label(header, image=self.app.art["tasks_on"]).pack(side="left", padx=(0, 9))
+        label(header, image=self.app.art["library"]).pack(side="left", padx=(0, 9))
         label(header, title, size=21, bold=True).pack(side="left")
         label(header, hint, size=12, color=self.palette.muted).pack(side="left", padx=14)
         line(self.page)
@@ -109,7 +95,7 @@ class TemplateWindow:
         self.presets = []
         for template in EXAMPLES:
             button = Button(sidebar, template.name, lambda t=template: self.display(None, t),
-                            height=35, style="flat", size=14)
+                            height=38, style="flat", size=14, radius=11)
             button.pack(fill="x", pady=2)
             self.presets.append((button, template))
         line(sidebar, pady=13)
@@ -126,10 +112,8 @@ class TemplateWindow:
             self.mine = tk.Listbox(items, bg=self.palette.surface, fg=self.palette.ink, font=face(14), exportselection=False,
                                    relief="flat", bd=0, highlightthickness=0, activestyle="dotbox",
                                    selectbackground=self.palette.tint, selectforeground=self.palette.accent, height=1, width=1)
-            scrollbar = ttk.Scrollbar(items, command=self.mine.yview)
-            scrollbar.pack(side="right", fill="y")
-            self.mine.configure(yscrollcommand=scrollbar.set)
             self.mine.pack(fill="both", expand=True)
+            auto_scrollbar(self.mine)
             for key, item in self.saved:
                 self.mine.insert("end", item.name if item else "无法解析 · " + key[:8])
             self.mine.bind("<<ListboxSelect>>", self.choose)
@@ -178,8 +162,9 @@ class TemplateWindow:
         Button(self.actions, "关闭", self.close, size=13, height=37).pack(side="right", padx=8)
         heading = row(self.detail)
         heading.pack(fill="x", pady=(1, 10))
-        label(heading, self.names[template.mode], size=13, color=self.palette.accent, bold=True).pack(side="right", padx=(10, 0))
-        label(heading, template.name, size=17, bold=True, wraplength=370, justify="left").pack(side="left")
+        mode, _ = badge(heading, self.names[template.mode], bold=True)
+        mode.pack(side="right", padx=(10, 0))
+        label(heading, template.name, size=18, bold=True, wraplength=350, justify="left").pack(side="left")
         remembered = self.fills.get(self.template_id, {})
         fields = template.fields
         if fields:
@@ -212,17 +197,17 @@ class TemplateWindow:
                 value = tk.StringVar(self.win, value=remembered.get(field, ""))
                 self.inputs[field] = value
                 box = ttk.Entry(cell, textvariable=value, font=face(14), width=1)
-                box.pack(fill="x", pady=(4, 8), ipady=4)
+                box.pack(fill="x", pady=(4, 8))
                 box.bind("<FocusIn>", reveal)
                 value.trace_add("write", self.update_preview)
                 if not i:
                     box.focus_set()
-        top = row(self.detail, self.palette.tint)
-        top.pack(fill="x")
-        label(top, "任务预览", size=13, bold=True, color=self.palette.accent).pack(side="left", padx=13, pady=9)
+        top = row(self.detail)
+        top.pack(fill="x", pady=(0, 9))
+        label(top, "任务预览", size=15, bold=True).pack(side="left")
         self.count = label(top, size=12, color=self.palette.muted)
-        self.count.pack(side="right", padx=13)
-        self.preview = _text(self.detail)
+        self.count.pack(side="right")
+        self.preview = scroll_text(self.detail, spacing3=4)
         self.preview.tag_configure("field", foreground=self.palette.accent, background=self.palette.tint, font=face(14, True))
         self.update_preview()
 
@@ -336,7 +321,7 @@ class TemplateWindow:
         top.pack(fill="x")
         label(top, "名称", size=13, color=self.palette.muted).pack(side="left")
         self.name = ttk.Entry(top, font=face(14), width=1)
-        self.name.pack(side="left", fill="x", expand=True, padx=(10, 24), ipady=4)
+        self.name.pack(side="left", fill="x", expand=True, padx=(10, 24))
         self.name.insert(0, template.name)
         label(top, "协作方式", size=13, color=self.palette.muted).pack(side="left")
         self.mode = ttk.Combobox(top, values=tuple(self.names.values()), state="readonly", width=12,
@@ -345,10 +330,10 @@ class TemplateWindow:
         self.mode.pack(side="left", padx=(10, 0))
         label(form, "任务正文    ·    用 {{字段名}} 标记填写项，同名项只需填写一次", size=13, color=self.palette.muted).pack(
             anchor="w", pady=(16, 6))
-        self.body_text = _text(form, undo=True)
+        self.body_text = scroll_text(form, spacing3=4, undo=True)
         self.body_text.insert("1.0", template.body)
         label(form, "验收标准    ·    每行一条，也可以使用填写项", size=13, color=self.palette.muted).pack(anchor="w", pady=(12, 6))
-        self.checks = _text(form, undo=True)
+        self.checks = scroll_text(form, spacing3=4, undo=True)
         self.checks.insert("1.0", "\n".join(template.checks))
         self.hint.configure(text=("导入后请核对模板内容。保存不会执行任务。" if imported else
                                   "默认不带原文和关联路径。请将可变内容替换为填写项。" if original else

@@ -12,6 +12,10 @@
 
 ## Local CSV analysis
 
+In the desktop workbench, press `Ctrl+3` and choose **对比 CSV** to open a paired file. The view uses the same pairing checks as `report --csv PATH --paired`. It includes failures in the sample count and elapsed-time median. Unknown inputs leave that metric's aggregate unknown. No tasks run and no per-run evidence or task text is copied to the clipboard.
+
+桌面端按 `Ctrl+3`，选择“对比 CSV”。两种策略须使用同一任务、配对编号、快照、客户端版本、提示词版本和验收命令。失败样本也计入成功率和用时中位数。任何一笔用量或费用缺失，对应合计显示“未知”。审查记录 JSON 只包含协作证据，无法替代配对试验。
+
 Copy `evaluation/runs.template.csv` to an untracked or private CSV, fill observed rows, then run:
 
 ```bash

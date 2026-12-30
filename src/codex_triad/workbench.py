@@ -21,6 +21,11 @@ from .workflow import MODES, WorkflowError, project_files, task_command, task_pr
 
 ROLES = {"main": "主协调", "worker": "工作者", "advisor": "顾问"}
 TEMPLATES = {
+    "读懂项目": ("review", "请为第一次接手此项目的开发者写一份只读导览。\n\n"
+             "1. 概括项目用途，列出运行入口、核心模块和测试位置。\n"
+             "2. 选一条典型流程，从输入跟到输出，每一步注明文件和符号。\n"
+             "3. 根据仓库文档给出最小运行与验证命令，标明未核实的部分。\n\n"
+             "只阅读相关源码、测试和文档。不要修改文件、安装依赖或执行项目代码。"),
     "修复问题": ("auto", "修复[遇到的问题]。\n复现步骤：[如何触发]\n预期结果：[正确行为]\n请先复现，再修复并补充回归测试。"),
     "开发功能": ("team", "实现[功能名称]。\n使用场景：[用户和场景]\n验收标准：[可验证的结果]\n请完成实现并验证主要流程。"),
     "审查改动": ("review", "审查当前工作区的未提交改动，重点检查行为回归、错误处理和测试遗漏。请按影响排序，附文件位置及复现方法，不修改文件。"),
@@ -210,30 +215,54 @@ class Timeline:
     wait: int
     baseline: str
 
+    @staticmethod
+    def project_settings(project: Path | None):
+        if project is None:
+            return None
+        project = project.resolve()
+        ensure_no_pending(project)
+        assert_safe_paths(project, [project / ".codex/triad-state.json"])
+        return _previous_settings(_read_state(project))
+
     @classmethod
     def inspect(cls, path: Path, project: Path | None = None) -> dict:
-        settings = None
-        if project is not None:
-            project = project.resolve()
-            ensure_no_pending(project)
-            assert_safe_paths(project, [project / ".codex/triad-state.json"])
-            settings = _previous_settings(_read_state(project))
-        return inspect_runtime(path, settings or Settings())
+        settings = cls.project_settings(project)
+        inspection = inspect_runtime(path, settings or Settings())
+        inspection["installed"] = settings is not None
+        return inspection
 
     @classmethod
     def read(cls, path: Path, project: Path | None = None) -> Timeline:
-        settings = None
-        if project is not None:
-            project = project.resolve()
-            ensure_no_pending(project)
-            assert_safe_paths(project, [project / ".codex/triad-state.json"])
-            settings = _previous_settings(_read_state(project))
-        result = verify_runtime(path, settings or Settings())
+        settings = cls.project_settings(project)
+        return cls.from_verified(verify_runtime(path, settings or Settings()), settings is not None)
+
+    @classmethod
+    def from_verified(cls, result: dict, installed: bool) -> Timeline:
         roles = result["roles"]
         workers = [roles[r] for r in ("triad_explorer", "triad_researcher")]
         first = min(r["started_ms"] for r in workers)
         last = max(r["completed_ms"] for r in workers)
         overlap = min(r["completed_ms"] for r in workers) - max(r["started_ms"] for r in workers)
         advisor = roles["triad_architect"]
-        return cls(result["root_model"], roles, first, advisor["completed_ms"] - first,
-                   overlap, advisor["started_ms"] - last, "项目安装记录" if settings else "内置默认模型")
+        return cls(result["root_model"], roles, first, advisor["completed_ms"] - first, overlap, advisor["started_ms"] - last,
+                   "项目安装记录" if installed else "内置默认模型")
+
+    def interval(self, key: str) -> tuple[int, int]:
+        role = self.roles[key]
+        return role["started_ms"] - self.origin, role["completed_ms"] - self.origin
+
+    def markdown(self, *, example=False) -> str:
+        # Only fixed labels and relative times may leave the viewer.
+        heading = "### Codex Triad · Collaboration timeline"
+        if example:
+            heading += " (historical example, 2026-10-23)"
+        lines = [heading, "", "Root turn completed. Role, model and timing checks passed.", "",
+                 "| Role | Start | End | Duration |", "| --- | ---: | ---: | ---: |"]
+        for key, name in (("triad_explorer", "Explorer"), ("triad_researcher", "Researcher"),
+                          ("triad_architect", "Advisor")):
+            start, end = self.interval(key)
+            lines.append(f"| {name} | {start/1000:.3f} s | {end/1000:.3f} s | {(end-start)/1000:.3f} s |")
+        lines.extend(["", f"Child span **{self.span/1000:.3f} s** · Worker overlap **{self.overlap/1000:.3f} s** "
+                      f"· Gap before review **{self.wait/1000:.3f} s**", "",
+                      "Based on supplied client records. Backend identity and task quality remain unverified."])
+        return "\n".join(lines)
